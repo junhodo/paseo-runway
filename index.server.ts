@@ -1,0 +1,128 @@
+import type { PaseoApi } from "@getpaseo/client";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { QUEUE_ACTION, listLabelsRpc, queueMoveRpc, queueWatch, type WorkspaceLabel } from "./shared/contracts";
+import { QUEUE_REASON, QUEUE_STATE, removedEntry, restoredEntry, sentBackEntry } from "./shared/queue";
+import { QueueIndex } from "./server/queue-index";
+
+const LOG_PREFIX = "[runway]";
+const PASEO_HOME = process.env.PASEO_HOME || join(homedir(), ".paseo");
+/** Paseo keeps the label registry here; the SDK has no API for it in 0.17. */
+const LABELS_PATH = join(PASEO_HOME, "projects", "workspace-labels.json");
+/** Full resync catches changes no hook reports: archived workspaces, edits from other tools. */
+const RESYNC_INTERVAL_MS = 30 * 1000;
+
+async function readLabels(): Promise<WorkspaceLabel[]> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(LABELS_PATH, "utf8"));
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is { name: string; color?: unknown } => typeof item?.name === "string")
+      .map((item) => ({ name: item.name, color: typeof item.color === "string" ? item.color : null }));
+  } catch (error) {
+    console.error(LOG_PREFIX, "could not read labels:", error);
+    return [];
+  }
+}
+
+export default function contribute(server: PluginServerContext) {
+  const index = new QueueIndex();
+  // The server context has no API handle of its own; hooks and handlers lend one.
+  let paseo: PaseoApi | null = null;
+  const remember = (api: PaseoApi) => {
+    const first = !paseo;
+    paseo = api;
+    if (first) void index.sync(api).catch((error) => index.logError("initial sync failed:", error));
+  };
+  const timer = setInterval(() => {
+    if (paseo) void index.sync(paseo).catch((error) => index.logError("resync failed:", error));
+  }, RESYNC_INTERVAL_MS);
+
+  const run = (label: string, work: Promise<void>) => work.catch((error) => index.logError(label, error));
+
+  const stops = [
+    // Its own turn starts: busy, to the back. A reply also brings it back from Set aside.
+    server.addHook("agent.turn.before", async ({ agent }, context) => {
+      remember(context.paseo);
+      if (agent.background) return;
+      index.rename(agent.id, agent.title);
+      const item = index.get(agent.id);
+      if (item && item.entry.state === QUEUE_STATE.removed) {
+        await run(`could not bring back ${agent.id}:`, index.write(context.paseo, item, { ...item.entry, state: QUEUE_STATE.queue }));
+      }
+      await run(`turn start ${agent.id}:`, index.update(context.paseo, agent.id, () => ({ ownTurn: true, waiting: false })));
+    }),
+    // Its own turn ends. It is finished only once its workers and background work are done too.
+    server.addHook("agent.turn.after", async ({ agent, outcome }, context) => {
+      remember(context.paseo);
+      if (agent.background) return;
+      index.rename(agent.id, agent.title);
+      const lastReason = outcome.kind === "failed" ? QUEUE_REASON.failed : QUEUE_REASON.completed;
+      await run(`turn end ${agent.id}:`, index.update(context.paseo, agent.id, () => ({ ownTurn: false, waiting: false, lastReason })));
+      // Open questions left after the turn show only in a fresh snapshot.
+      await run(`refresh ${agent.id}:`, index.refresh(context.paseo, agent.id, true));
+    }),
+    // It asked a question or for permission: waiting for you, to the top.
+    server.addHook("agent.permission.before", async ({ agent }, context) => {
+      remember(context.paseo);
+      if (agent.background) return;
+      await run(`question ${agent.id}:`, index.update(context.paseo, agent.id, () => ({ waiting: true })));
+    }),
+    // Answered: back to work. The snapshot tells whether other questions are still open.
+    server.addHook("agent.permission.after", async ({ agent }, context) => {
+      remember(context.paseo);
+      if (agent.background) return;
+      await run(`answer ${agent.id}:`, index.update(context.paseo, agent.id, () => ({ waiting: false })));
+      await run(`refresh ${agent.id}:`, index.refresh(context.paseo, agent.id, true));
+    }),
+    // A new session shows up at once; its labels (who started it) come from a fresh snapshot.
+    server.addHook("agent.create.after", async ({ agent }, context) => {
+      remember(context.paseo);
+      index.add(agent);
+      await run(`refresh ${agent.id}:`, index.refresh(context.paseo, agent.id, false));
+    }),
+    // A worker going away can finish the session that started it.
+    server.addHook("agent.archive.after", async ({ agent }, context) => {
+      remember(context.paseo);
+      index.forget(agent.id);
+      await run("recheck:", index.recheck(context.paseo));
+    }),
+    server.addHook("agent.close.after", async ({ agent }, context) => {
+      remember(context.paseo);
+      await run(`close ${agent.id}:`, index.update(context.paseo, agent.id, () => ({ ownTurn: false, waiting: false })));
+    }),
+  ];
+
+  server.handle(listLabelsRpc, async () => ({ labels: await readLabels() }));
+
+  // Synchronous on purpose: a handler's returned promise closes the subscription when it settles.
+  server.handle(queueWatch, (_input, context) => {
+    remember(context.paseo);
+    const stop = index.subscribe((snapshot) => void context.push(snapshot));
+    context.signal.addEventListener("abort", stop, { once: true });
+    if (index.hasSynced) void context.push(index.snapshot());
+    else void index.sync(context.paseo).catch((error) => index.logError("sync for subscriber failed:", error));
+  });
+
+  server.handle(queueMoveRpc, async ({ agentId, action }, context) => {
+    remember(context.paseo);
+    const item = index.get(agentId);
+    if (!item) return { ok: false };
+    const next =
+      action === QUEUE_ACTION.sendBack
+        ? sentBackEntry(item.entry, index.backOrder())
+        : action === QUEUE_ACTION.remove
+          ? removedEntry(item.entry)
+          : restoredEntry(item.entry, index.topOrder());
+    await index.write(context.paseo, item, next);
+    return { ok: true };
+  });
+
+
+  return () => {
+    clearInterval(timer);
+    for (const stop of stops) stop();
+  };
+}
