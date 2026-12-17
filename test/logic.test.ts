@@ -13,6 +13,7 @@ import {
   compareEntries,
   finishedEntry,
   isVisibleIn,
+  laterEntry,
   readQueueEntry,
   implicitEntry,
   removedEntry,
@@ -133,7 +134,7 @@ test("top and back orders on an empty queue use the clock", () => {
   assert.equal(backOrder([], T0), T0.getTime());
 });
 
-test("sessions without an entry: running and unread go to the queue, the rest are set aside", () => {
+test("sessions without an entry: running and unread go to the queue, the rest sleep", () => {
   const iso = T0.toISOString();
   const running = implicitEntry({ status: "running", lastActivityAt: iso }, T0);
   assert.equal(running.state, "queue");
@@ -169,4 +170,27 @@ test("open questions place an untouched session in the queue as waiting", () => 
   assert.equal(entry.state, "queue");
   assert.equal(entry.waiting, true);
   assert.equal(entry.running, false);
+});
+
+test("Later pins a session below running ones, stays Later when sent back, and clears on restore or reply", () => {
+  const a = finishedEntry("completed", 1, T0);
+  const b = finishedEntry("completed", 2, T0);
+  const running = runningEntry(null, 3, T0);
+  const later = laterEntry(a, backOrder([a, b, running], at(1)), at(1));
+  assert.equal(later.later, true);
+  assert.equal(isVisibleIn(later, "queue"), true);
+  assert.deepEqual(sortQueue([later, running, b]), [b, running, later]);
+  // Even a smaller order cannot lift it out of the bottom band.
+  assert.deepEqual(sortQueue([{ ...later, order: -10 }, b]), [b, { ...later, order: -10 }]);
+  assert.equal(sentBackEntry(later, 99, at(2)).later, true);
+  assert.equal(restoredEntry(later, 0, at(2)).later, false);
+  assert.equal(runningEntry(later, 99, at(2)).later, false);
+  assert.equal(removedEntry(later, at(2)).later, false);
+});
+
+test("Later survives a metadata round trip; old entries read as not Later", () => {
+  const later = laterEntry(finishedEntry("completed", 1, T0), 2, T0);
+  assert.equal(readQueueEntry({ [QUEUE_METADATA_KEY]: later })?.later, true);
+  const { later: _drop, ...old } = finishedEntry("completed", 1, T0);
+  assert.equal(readQueueEntry({ [QUEUE_METADATA_KEY]: old })?.later, false);
 });

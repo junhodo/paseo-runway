@@ -86,7 +86,7 @@ function toItem(agent: { id: string; workspaceId?: string | null; title?: string
 }
 
 /**
- * Every live session on the host, each in the queue or set aside, with its real state:
+ * Every live session on the host, each in the queue or asleep, with its real state:
  *   waiting  — it asked you something (its own question or permission request);
  *   busy     — its own turn, or a busy (or waiting) sub-agent or hq-mode worker;
  *   finished — none of the above.
@@ -250,14 +250,15 @@ export class QueueIndex {
       const at = new Date().toISOString();
       let next: QueueEntry | null = null;
       if (now.waiting && !was.waiting) {
-        // It asked you something: to the top, even from Set aside.
-        next = { ...entry, state: QUEUE_STATE.queue, waiting: true, running: false, order: this.topOrder(), movedAt: at };
+        // It asked you something: to the top, even from Sleep or Later.
+        next = { ...entry, state: QUEUE_STATE.queue, waiting: true, running: false, later: false, order: this.topOrder(), movedAt: at };
       } else if (!now.waiting && now.busy && (was.waiting || !was.busy)) {
-        // Started, or answered and carrying on: to the back. Only its own turn brings it back from Set aside.
+        // Started, or answered and carrying on: to the back. Only its own turn brings it back from Sleep or Later.
         const state = fact.ownTurn ? QUEUE_STATE.queue : entry.state;
-        next = { ...entry, state, waiting: false, running: true, order: this.backOrder(), movedAt: at };
+        const later = fact.ownTurn ? false : entry.later;
+        next = { ...entry, state, later, waiting: false, running: true, order: this.backOrder(), movedAt: at };
       } else if (!now.waiting && !now.busy && (was.busy || was.waiting)) {
-        // Finished, including the last of its workers: to the top.
+        // Finished, including the last of its workers: to the top (a Later session stays pinned at the bottom).
         next = { ...entry, waiting: false, running: false, reason: fact.lastReason, finishedAt: at, order: this.topOrder(), movedAt: at };
       }
       if (next) await this.write(paseo, item, next).catch((error) => this.logError(`could not move ${id}:`, error));

@@ -46,7 +46,7 @@ export interface VisibleQueue {
   ready: boolean;
   /** Finished sessions first, running ones at the back. */
   queue: QueueItem[];
-  /** Finished (not running) sessions in the queue: what is waiting for you. */
+  /** Finished (not running, not Later) sessions in the queue: what is waiting for you. */
   waiting: number;
   removed: QueueItem[];
   /** Waiting (finished, not running) items per workspace id, after filtering. */
@@ -86,12 +86,12 @@ export function useVisibleQueue(scope: QueueScope, now: Date): VisibleQueue {
     const queue = pick(QUEUE_STATE.queue);
     const queuedByWorkspace = new Map<string, number>();
     for (const item of queue) {
-      if (item.workspaceId && !item.entry.running) queuedByWorkspace.set(item.workspaceId, (queuedByWorkspace.get(item.workspaceId) ?? 0) + 1);
+      if (item.workspaceId && !item.entry.running && !item.entry.later) queuedByWorkspace.set(item.workspaceId, (queuedByWorkspace.get(item.workspaceId) ?? 0) + 1);
     }
     return {
       ready: data !== null,
       queue,
-      waiting: queue.filter((item) => !item.entry.running).length,
+      waiting: queue.filter((item) => !item.entry.running && !item.entry.later).length,
       removed: pick(QUEUE_STATE.removed),
       queuedByWorkspace,
       workspaceRefs,
@@ -114,6 +114,7 @@ export interface QueueActions {
   sendBack(agentId: string): void;
   remove(agentId: string): void;
   restore(agentId: string): void;
+  later(agentId: string): void;
 }
 
 export function useQueueActions(): QueueActions {
@@ -134,6 +135,7 @@ export function useQueueActions(): QueueActions {
       sendBack: (agentId) => run(agentId, QUEUE_ACTION.sendBack),
       remove: (agentId) => run(agentId, QUEUE_ACTION.remove),
       restore: (agentId) => run(agentId, QUEUE_ACTION.restore),
+      later: (agentId) => run(agentId, QUEUE_ACTION.later),
     }),
     [run],
   );

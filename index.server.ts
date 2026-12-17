@@ -3,14 +3,18 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { QUEUE_ACTION, listLabelsRpc, queueMoveRpc, queueWatch, type WorkspaceLabel } from "./shared/contracts";
-import { QUEUE_REASON, QUEUE_STATE, removedEntry, restoredEntry, sentBackEntry } from "./shared/queue";
+import { QUEUE_ACTION, listLabelsRpc, queueMoveRpc, queueWatch, sessionInfoRpc, type WorkspaceLabel } from "./shared/contracts";
+import { QUEUE_REASON, QUEUE_STATE, laterEntry, removedEntry, restoredEntry, sentBackEntry } from "./shared/queue";
 import { QueueIndex } from "./server/queue-index";
+import { SessionInfoReader } from "./server/session-info";
+import { TaskSummarizer } from "./server/task-summary";
 
 const LOG_PREFIX = "[runway]";
 const PASEO_HOME = process.env.PASEO_HOME || join(homedir(), ".paseo");
 /** Paseo keeps the label registry here; the SDK has no API for it in 0.17. */
 const LABELS_PATH = join(PASEO_HOME, "projects", "workspace-labels.json");
+/** Task summaries survive restarts here, so sessions are not summarized again for nothing. */
+const SUMMARIES_PATH = join(PASEO_HOME, "plugin-data", "paseo-runway", "task-summaries.json");
 /** Full resync catches changes no hook reports: archived workspaces, edits from other tools. */
 const RESYNC_INTERVAL_MS = 30 * 1000;
 
@@ -29,6 +33,9 @@ async function readLabels(): Promise<WorkspaceLabel[]> {
 
 export default function contribute(server: PluginServerContext) {
   const index = new QueueIndex();
+  const log = (...args: unknown[]) => console.log(LOG_PREFIX, ...args);
+  const summarizer = new TaskSummarizer(SUMMARIES_PATH, log);
+  const sessions = new SessionInfoReader(summarizer, log);
   // The server context has no API handle of its own; hooks and handlers lend one.
   let paseo: PaseoApi | null = null;
   const remember = (api: PaseoApi) => {
@@ -43,14 +50,14 @@ export default function contribute(server: PluginServerContext) {
   const run = (label: string, work: Promise<void>) => work.catch((error) => index.logError(label, error));
 
   const stops = [
-    // Its own turn starts: busy, to the back. A reply also brings it back from Set aside.
+    // Its own turn starts: busy, to the back. A reply also brings it back from Sleep or Later.
     server.addHook("agent.turn.before", async ({ agent }, context) => {
       remember(context.paseo);
       if (agent.background) return;
       index.rename(agent.id, agent.title);
       const item = index.get(agent.id);
-      if (item && item.entry.state === QUEUE_STATE.removed) {
-        await run(`could not bring back ${agent.id}:`, index.write(context.paseo, item, { ...item.entry, state: QUEUE_STATE.queue }));
+      if (item && (item.entry.state === QUEUE_STATE.removed || item.entry.later)) {
+        await run(`could not bring back ${agent.id}:`, index.write(context.paseo, item, { ...item.entry, state: QUEUE_STATE.queue, later: false }));
       }
       await run(`turn start ${agent.id}:`, index.update(context.paseo, agent.id, () => ({ ownTurn: true, waiting: false })));
     }),
@@ -59,6 +66,7 @@ export default function contribute(server: PluginServerContext) {
       remember(context.paseo);
       if (agent.background) return;
       index.rename(agent.id, agent.title);
+      summarizer.markStale(agent.id);
       const lastReason = outcome.kind === "failed" ? QUEUE_REASON.failed : QUEUE_REASON.completed;
       await run(`turn end ${agent.id}:`, index.update(context.paseo, agent.id, () => ({ ownTurn: false, waiting: false, lastReason })));
       // Open questions left after the turn show only in a fresh snapshot.
@@ -87,6 +95,7 @@ export default function contribute(server: PluginServerContext) {
     server.addHook("agent.archive.after", async ({ agent }, context) => {
       remember(context.paseo);
       index.forget(agent.id);
+      summarizer.forget(agent.id);
       await run("recheck:", index.recheck(context.paseo));
     }),
     server.addHook("agent.close.after", async ({ agent }, context) => {
@@ -115,9 +124,16 @@ export default function contribute(server: PluginServerContext) {
         ? sentBackEntry(item.entry, index.backOrder())
         : action === QUEUE_ACTION.remove
           ? removedEntry(item.entry)
-          : restoredEntry(item.entry, index.topOrder());
+          : action === QUEUE_ACTION.later
+            ? laterEntry(item.entry, index.backOrder())
+            : restoredEntry(item.entry, index.topOrder());
     await index.write(context.paseo, item, next);
     return { ok: true };
+  });
+
+  server.handle(sessionInfoRpc, async ({ agentId, summarize }, context) => {
+    remember(context.paseo);
+    return sessions.read(context.paseo, agentId, index.get(agentId)?.entry ?? null, summarize);
   });
 
 

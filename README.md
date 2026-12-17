@@ -9,7 +9,10 @@ Every agent session in [Paseo](https://paseo.sh), lined up in one sidebar. Finis
 
 - **Queue.** A session that finishes a turn goes to the top. When you reply and it starts running, it moves to the back with a spinner. A session waiting on your answer or permission jumps to the top with a question mark.
 - **Option+Shift+Tab** opens the top session. Press it again to send that session to the back and open the next one.
-- **Set aside** takes a session out of the queue until it runs again or you bring it back.
+- **Later** (Option+Shift+L) pins a session at the bottom of the queue with a purple tag, for things you must come back to.
+- **Sleep** (Option+Shift+S) takes a session out of the queue until it runs again or you wake it.
+- One ⋮ button per row holds every move, so the list stays clean.
+- **Session bar** above the composer, folded to one line: status, what the task is, linked Linear and GitHub issues, Slack threads, and your last message. Paseo 0.21+; older apps get a pill that opens the same details.
 - **Workspaces.** Your workspaces, grouped by project or status, with fold, add, rename, and archive.
 - **Display menu** like Paseo's own: grouping, sort, title, visible fields, a project filter, and label filters that can include *or exclude* a label.
 
@@ -32,12 +35,14 @@ On desktop and web, Runway becomes your sidebar the first time the plugin loads.
 
 A session is running while its own turn runs, or while one of its sub-agents or hq-mode workers runs. A session that asks a question or a permission is waiting, not running. Servers a session left in the background, such as a review page, do not count.
 
-Every session of the workspaces that pass your filters shows in either **In queue** or **Set aside**. Sessions you never touched are placed automatically: running, unread, or waiting ones in the queue, the rest under Set aside.
+Every session of the workspaces that pass your filters shows in either **In queue** or **Sleep**. Sessions you never touched are placed automatically: running, unread, or waiting ones in the queue, the rest under Sleep. A Later session stays pinned at the bottom until you reply to it, it asks you something, or you move it.
 
 ## How it works
 
 - The server keeps an index of every active agent, the same list `paseo ls` shows, and streams it to the sidebar through a subscription. It resyncs every 30 seconds and patches the index from the `agent.turn`, `agent.permission`, `agent.create`, `agent.archive`, and `agent.close` hooks in between.
 - Queue position is stored on each agent under the metadata key `homeQueue`, so it survives restarts and follows you across devices.
+- The Session bar reads the open session's recent timeline through the plugin server (`agents.ref(id).timeline.refetch`) and finds links with patterns.
+- **Task** (opt-in: Display menu → **Summarize tasks with Claude**, off by default) is a one-line summary written by Claude Haiku through the `claude` CLI on the daemon machine, with that CLI's own login and proxy (only `apiKeyHelper` and `env` from `~/.claude/settings.json`; no hooks, plugins, or MCP servers). The opening request and the last 8 messages, clipped, are sent. Only sessions you open are summarized, again after each finished turn. Summaries are kept in `$PASEO_HOME/plugin-data/paseo-runway/task-summaries.json`. Without the CLI, Task shows the session's own "… 작업입니다" line or your first message.
 - Label names come from `$PASEO_HOME/projects/workspace-labels.json`.
 - Display settings are stored per device.
 - No network access and no runtime dependencies.

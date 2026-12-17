@@ -5,8 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { QueueItem } from "../shared/contracts";
 import { QUEUE_REASON, QUEUE_STATE } from "../shared/queue";
-import type { ThemeColors } from "./common";
+import { labelColor, type ThemeColors } from "./common";
+import { ActionMenu, isHovered, type ActionItem, type Anchor } from "./filter-menu";
 import type { QueueActions } from "./queue-hooks";
+import { SHORTCUT_HINT } from "./queue-keyboard";
 
 /**
  * How a row opens its session. Screens can open any agent by id. Sidebar views need the agent's
@@ -27,13 +29,20 @@ interface QueueRowProps {
   compact?: boolean;
   active?: boolean;
   divider?: boolean;
+  /** Show keyboard shortcuts next to menu items (web and desktop). */
+  keyboard?: boolean;
 }
 
 export function QueueRow(props: QueueRowProps) {
-  const { item, colors, actions, open, compact, active, divider } = props;
+  const { item, colors, actions, open, compact, active, divider, keyboard } = props;
   const agent = useAgent(props.agentRef ?? "");
   const workspace = useWorkspace(props.workspaceRef ?? "");
   const [waitingForAgent, setWaitingForAgent] = useState(false);
+  const [menu, setMenu] = useState<Anchor | null>(null);
+  const menuButton = useRef<View>(null);
+  const rowRef = useRef<View>(null);
+  const openMenu = (target: View | null) =>
+    target?.measureInWindow((x, y, width, height) => setMenu({ x, y, width, height }));
 
   useEffect(() => {
     if (!waitingForAgent || !agent || open.kind !== "byRef") return;
@@ -59,17 +68,19 @@ export function QueueRow(props: QueueRowProps) {
         : colors.foregroundMuted;
   const title = agent?.title || item.title || workspace?.title || workspace?.name || "Untitled session";
   const isRemoved = entry.state === QUEUE_STATE.removed;
-  const dimmed = isRemoved || entry.running;
+  const dimmed = isRemoved || entry.running || entry.later;
+  const menuItems = moveOptions(item, actions, keyboard);
 
   return (
     <View
+      ref={rowRef}
       style={[
         compact ? styles.rowCompact : styles.row,
         divider && { borderTopWidth: 1, borderColor: colors.border },
         active && { backgroundColor: colors.surface2 },
       ]}
     >
-      <Pressable accessibilityRole="button" onPress={onPress} style={styles.main}>
+      <Pressable accessibilityRole="button" onPress={onPress} onLongPress={() => openMenu(rowRef.current)} style={styles.main}>
         <View
           style={[
             styles.dot,
@@ -96,33 +107,51 @@ export function QueueRow(props: QueueRowProps) {
             ) : entry.running ? (
               <Spinner color={colors.accent} />
             ) : null}
+            {entry.later && !isRemoved ? (
+              <View style={[styles.tag, { borderColor: labelColor(LATER_COLOR, colors) }]}>
+                <Text style={[styles.tagText, { color: labelColor(LATER_COLOR, colors) }]}>Later</Text>
+              </View>
+            ) : null}
           </View>
           <Text numberOfLines={1} style={[styles.metaText, { color: colors.foregroundMuted }]}>
             {whereLine(workspace)}
           </Text>
         </View>
       </Pressable>
-      <View style={styles.actions}>
-        {isRemoved ? (
-          <ActionButton icon="Undo2" label="Back to queue" colors={colors} compact={compact} onPress={() => actions.restore(item.agentId)} />
-        ) : (
-          <>
-            {entry.running ? null : (
-              <ActionButton
-                icon="ListEnd"
-                label="Send to back"
-                colors={colors}
-                compact={compact}
-                onPress={() => actions.sendBack(item.agentId)}
-              />
-            )}
-            <ActionButton icon="CircleMinus" label="Set aside" colors={colors} compact={compact} onPress={() => actions.remove(item.agentId)} />
-          </>
-        )}
-      </View>
+      <Pressable
+        ref={menuButton}
+        accessibilityRole="button"
+        accessibilityLabel="Move session"
+        onPress={() => openMenu(menuButton.current)}
+        style={(state) => [styles.iconButton, (isHovered(state) || !!menu) && { backgroundColor: colors.surface2 }]}
+      >
+        <Icon name="EllipsisVertical" size={14} color={colors.foregroundMuted} />
+      </Pressable>
+      <ActionMenu anchor={menu} colors={colors} items={menuItems} onClose={() => setMenu(null)} />
     </View>
   );
 }
+
+/**
+ * Where a session can go from where it is:
+ *   in the queue → Send to back (finished only), Later, Sleep;
+ *   Later → Back to queue, Sleep;
+ *   Sleep → Back to queue, Later.
+ */
+function moveOptions(item: QueueItem, actions: QueueActions, keyboard: boolean | undefined): ActionItem[] {
+  const { entry, agentId } = item;
+  const hint = (key: keyof typeof SHORTCUT_HINT) => (keyboard ? SHORTCUT_HINT[key] : undefined);
+  const back: ActionItem = { id: "restore", label: "Back to queue", icon: "Undo2", onSelect: () => actions.restore(agentId) };
+  const later: ActionItem = { id: "later", label: "Later", icon: "Clock", hint: hint("later"), onSelect: () => actions.later(agentId) };
+  const sleep: ActionItem = { id: "sleep", label: "Sleep", icon: "Moon", hint: hint("sleep"), onSelect: () => actions.remove(agentId) };
+  if (entry.state === QUEUE_STATE.removed) return [back, later];
+  if (entry.later) return [back, sleep];
+  const sendBack: ActionItem = { id: "back", label: "Send to back", icon: "ListEnd", hint: hint("next"), onSelect: () => actions.sendBack(agentId) };
+  return entry.running ? [later, sleep] : [sendBack, later, sleep];
+}
+
+/** The Later tag uses Paseo's purple label color. */
+const LATER_COLOR = "purple";
 
 /** "[project] workspace", nothing else. */
 function whereLine(workspace: PluginWorkspaceSnapshot | null): string {
@@ -149,45 +178,6 @@ function Spinner({ color }: { color: string }) {
   );
 }
 
-interface ActionButtonProps {
-  icon: string;
-  label: string;
-  colors: ThemeColors;
-  primary?: boolean;
-  compact?: boolean;
-  onPress(): void;
-}
-
-function ActionButton({ icon, label, colors, primary, compact, onPress }: ActionButtonProps) {
-  if (compact) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        onPress={onPress}
-        style={[styles.iconButton, primary && { backgroundColor: colors.surface2 }]}
-      >
-        <Icon name={icon} size={14} color={primary ? colors.foreground : colors.foregroundMuted} />
-      </Pressable>
-    );
-  }
-  const foreground = primary ? colors.accentForeground : colors.foreground;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={[
-        styles.action,
-        { borderColor: primary ? colors.accent : colors.border, backgroundColor: primary ? colors.accent : colors.surface1 },
-      ]}
-    >
-      <Icon name={icon} size={13} color={foreground} />
-      <Text style={[styles.actionText, { color: foreground }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 10, gap: 10 },
   rowCompact: { flexDirection: "row", alignItems: "center", paddingHorizontal: 8, paddingVertical: 6, gap: 4, borderRadius: 8 },
@@ -200,8 +190,7 @@ const styles = StyleSheet.create({
   titleText: { flexShrink: 1 },
   spinner: { width: 13, height: 13, alignItems: "center", justifyContent: "center" },
   metaText: { fontSize: 12 },
-  actions: { flexDirection: "row", gap: 4 },
+  tag: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 4 },
+  tagText: { fontSize: 9, lineHeight: 12, fontWeight: "500" },
   iconButton: { width: 26, height: 26, borderRadius: 6, alignItems: "center", justifyContent: "center" },
-  action: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 },
-  actionText: { fontSize: 12, fontWeight: "500" },
 });

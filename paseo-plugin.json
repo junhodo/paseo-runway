@@ -1,7 +1,7 @@
 {
   "id": "paseo-runway",
   "name": "Runway",
-  "description": "Every agent session lined up in one sidebar: finished ones land on top, running ones wait at the back, and you clear them one by one. Plus your workspaces, with Paseo's display options and include/exclude label filters.",
+  "description": "Every agent session lined up in one sidebar: finished ones land on top, running ones wait at the back, Later ones stay pinned at the bottom. A foldable bar above the composer shows the session's status, task, issues, threads, and your last message. Plus your workspaces, with Paseo's display options and include/exclude label filters.",
   "icon": "assets/icon.png",
   "media": [
     "https://raw.githubusercontent.com/junhodo/paseo-runway/main/assets/demo.gif",

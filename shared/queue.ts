@@ -8,6 +8,8 @@
  *   - "Send to back" moves a finished session behind every other finished one.
  *   - Running sessions always sit below finished ones.
  *   - A session waiting for your answer (a question or permission) sits above everything.
+ *   - "Later" pins a session at the very bottom of the queue, with a Later tag, until you reply to it,
+ *     it asks you something, or you move it.
  */
 /** Named after the plugin's first working title; kept so existing queues carry over. */
 export const QUEUE_METADATA_KEY = "homeQueue";
@@ -47,6 +49,8 @@ export interface QueueEntry {
   running: boolean;
   /** Waiting for your answer to a question or permission. Waiting entries sit above everything. */
   waiting: boolean;
+  /** Pinned at the bottom of the queue: you must come back to it, just not now. */
+  later: boolean;
 }
 
 /**
@@ -68,7 +72,7 @@ export interface AgentStatusLike {
 /**
  * Where a session with no stored entry belongs, so every session shows in one of the two lists:
  *   running → back of the queue (running); finished and unread → back of the queue;
- *   anything else (already seen) → set aside.
+ *   anything else (already seen) → Sleep.
  */
 export function implicitEntry(agent: AgentStatusLike, now: Date = new Date()): QueueEntry {
   const at = agent.lastActivityAt ?? agent.updatedAt ?? now.toISOString();
@@ -84,6 +88,7 @@ export function implicitEntry(agent: AgentStatusLike, now: Date = new Date()): Q
     movedAt: at,
     running,
     waiting,
+    later: false,
   };
 }
 
@@ -106,6 +111,7 @@ export function readQueueEntry(metadata: JsonRecord | null | undefined): QueueEn
     movedAt: value.movedAt,
     running: value.running === true,
     waiting: value.waiting === true,
+    later: value.later === true,
   };
 }
 
@@ -124,10 +130,10 @@ export function backOrder(entries: Iterable<QueueEntry>, now: Date = new Date())
 
 export function finishedEntry(reason: QueueReason, order: number, now: Date = new Date()): QueueEntry {
   const at = now.toISOString();
-  return { state: QUEUE_STATE.queue, reason, finishedAt: at, order, movedAt: at, running: false, waiting: false };
+  return { state: QUEUE_STATE.queue, reason, finishedAt: at, order, movedAt: at, running: false, waiting: false, later: false };
 }
 
-/** You replied: the session goes to the back, marked running, even if it was removed. */
+/** You replied: the session goes to the back, marked running, even if it was asleep or put off. */
 export function runningEntry(previous: QueueEntry | null, order: number, now: Date = new Date()): QueueEntry {
   const at = now.toISOString();
   return {
@@ -138,6 +144,7 @@ export function runningEntry(previous: QueueEntry | null, order: number, now: Da
     movedAt: at,
     running: true,
     waiting: false,
+    later: false,
   };
 }
 
@@ -146,31 +153,38 @@ export function stoppedEntry(entry: QueueEntry, now: Date = new Date()): QueueEn
   return { ...entry, running: false, movedAt: now.toISOString() };
 }
 
+/** Behind the others in its band. A Later session stays Later. */
 export function sentBackEntry(entry: QueueEntry, order: number, now: Date = new Date()): QueueEntry {
   return { ...entry, state: QUEUE_STATE.queue, order, movedAt: now.toISOString() };
 }
 
 export function removedEntry(entry: QueueEntry, now: Date = new Date()): QueueEntry {
-  return { ...entry, state: QUEUE_STATE.removed, movedAt: now.toISOString() };
+  return { ...entry, state: QUEUE_STATE.removed, later: false, movedAt: now.toISOString() };
 }
 
-/** Back from Set aside: to the top, where you will see it. */
+/** Pinned at the bottom of the queue, newest last. */
+export function laterEntry(entry: QueueEntry, order: number, now: Date = new Date()): QueueEntry {
+  return { ...entry, state: QUEUE_STATE.queue, later: true, order, movedAt: now.toISOString() };
+}
+
+/** Back from Sleep or Later: to the top, where you will see it. */
 export function restoredEntry(entry: QueueEntry, order: number, now: Date = new Date()): QueueEntry {
-  return { ...entry, state: QUEUE_STATE.queue, order, movedAt: now.toISOString() };
+  return { ...entry, state: QUEUE_STATE.queue, later: false, order, movedAt: now.toISOString() };
 }
 
-/** Every session shows in exactly one list: the queue or Set aside (stored as "removed"). */
+/** Every session shows in exactly one list: the queue or Sleep (stored as "removed"). */
 export function isVisibleIn(entry: QueueEntry, state: QueueState): boolean {
   return entry.state === state;
 }
 
-/** Waiting for you, then finished, then running. */
+/** Waiting for you, then finished, then running, then Later. */
 function band(entry: QueueEntry): number {
   if (entry.waiting) return 0;
+  if (entry.later) return 3;
   return entry.running ? 2 : 1;
 }
 
-/** Queue: waiting, finished, running, each by order. Set aside: most recently set aside first. */
+/** Queue: waiting, finished, running, Later, each by order. Sleep: most recently put to sleep first. */
 export function compareEntries(state: QueueState, a: QueueEntry, b: QueueEntry): number {
   if (state === QUEUE_STATE.removed) return Date.parse(b.movedAt) - Date.parse(a.movedAt);
   return band(a) - band(b) || a.order - b.order;

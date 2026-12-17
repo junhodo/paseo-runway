@@ -39,7 +39,7 @@ export const QUEUE_VIEW = {
 export const runwaySettings = defineSettings({
   id: "runway",
   scope: "device",
-  version: 4,
+  version: 5,
   schema: z.object({
     /** One label filter for the queue, the workspace list, and the Home screen. */
     labelFilter: labelFilterSchema.default(EMPTY_LABEL_FILTER),
@@ -58,8 +58,10 @@ export const runwaySettings = defineSettings({
     showItems: showItemsSchema.default(DEFAULT_SHOW_ITEMS),
     /** Background workspaces are hidden unless this is on. */
     showBackground: z.boolean().default(false),
-    /** Queue tab: the queue itself, or sessions set aside from it. */
+    /** Queue tab: the queue itself, or sleeping sessions. */
     queueView: z.enum([QUEUE_VIEW.queue, QUEUE_VIEW.removed]).default(QUEUE_VIEW.queue),
+    /** Task in the session bar is summarized by Claude (sends conversation excerpts). Off until you turn it on. */
+    summarizeTasks: z.boolean().default(false),
   }),
   migrate: (values, fromVersion) => {
     if (!values || typeof values !== "object") return values;
@@ -67,7 +69,7 @@ export const runwaySettings = defineSettings({
       const old = values as { queueFilter?: unknown; sidebarFilter?: unknown; showSubAgents?: unknown };
       return { labelFilter: old.sidebarFilter ?? old.queueFilter, showSubAgents: old.showSubAgents };
     }
-    // v2 → v3 → v4 only add fields with defaults.
+    // v2 → v3 → v4 → v5 only add fields with defaults.
     return values;
   },
 });
@@ -90,6 +92,7 @@ const queueEntrySchema = z.object({
   movedAt: z.string(),
   running: z.boolean(),
   waiting: z.boolean().default(false),
+  later: z.boolean().default(false),
 });
 
 const queueItemSchema = z.object({
@@ -109,15 +112,56 @@ export const queueWatch = defineSubscription({
   name: "queue.watch",
   input: z.object({}),
   event: z.object({
-    /** Every live session: in the queue or set aside. */
+    /** Every live session: in the queue or asleep. */
     items: z.array(queueItemSchema),
   }),
 });
 
-export const QUEUE_ACTION = { sendBack: "sendBack", remove: "remove", restore: "restore" } as const;
+export const QUEUE_ACTION = { sendBack: "sendBack", remove: "remove", restore: "restore", later: "later" } as const;
 
 export const queueMoveRpc = defineRpc({
   name: "queue.move",
-  input: z.object({ agentId: z.string(), action: z.enum([QUEUE_ACTION.sendBack, QUEUE_ACTION.remove, QUEUE_ACTION.restore]) }),
+  input: z.object({ agentId: z.string(), action: z.enum([QUEUE_ACTION.sendBack, QUEUE_ACTION.remove, QUEUE_ACTION.restore, QUEUE_ACTION.later]) }),
   output: z.object({ ok: z.boolean() }),
 });
+
+const sessionLinkSchema = z.object({ label: z.string(), url: z.string(), source: z.string() });
+
+export const SESSION_STATUS = {
+  waiting: "waiting",
+  running: "running",
+  done: "done",
+  failed: "failed",
+  later: "later",
+  sleeping: "sleeping",
+  unknown: "unknown",
+} as const;
+
+/** What the Session panel shows about one agent, read from its conversation. */
+export const sessionInfoRpc = defineRpc({
+  name: "session.info",
+  input: z.object({ agentId: z.string(), summarize: z.boolean().default(false) }),
+  output: z.object({
+    found: z.boolean(),
+    issues: z.array(sessionLinkSchema),
+    threads: z.array(sessionLinkSchema),
+    /** Claude's one-line summary; until it exists, the session's own "… 작업입니다" line or your first message. */
+    summary: z.string().nullable(),
+    summarySource: z.enum(["llm", "agent", "firstMessage"]).nullable(),
+    /** A fresher summary is being written; ask again shortly. */
+    summaryPending: z.boolean(),
+    lastMessage: z.object({ text: z.string(), at: z.string().nullable() }).nullable(),
+    status: z.enum([
+      SESSION_STATUS.waiting,
+      SESSION_STATUS.running,
+      SESSION_STATUS.done,
+      SESSION_STATUS.failed,
+      SESSION_STATUS.later,
+      SESSION_STATUS.sleeping,
+      SESSION_STATUS.unknown,
+    ]),
+    /** When the session entered that status. */
+    since: z.string().nullable(),
+  }),
+});
+export type SessionInfo = z.infer<(typeof sessionInfoRpc)["output"]>;

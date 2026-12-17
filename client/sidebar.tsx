@@ -2,7 +2,7 @@ import type { PluginWorkspaceSnapshot, WorkspaceIndicator } from "@getpaseo/plug
 import type { PluginSidebarViewProps, ProjectRef, WorkspaceRef } from "@getpaseo/plugin/client";
 import { useSettings, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View, type PressableStateCallbackType } from "react-native";
 import {
   DEFAULT_SHOW_ITEMS,
@@ -29,6 +29,7 @@ import {
   type VisibleQueue,
 } from "./queue-hooks";
 import { useQueueShortcut } from "./queue-keyboard";
+import { setActiveSession } from "./active-session";
 import { QueueRow, type OpenSession } from "./queue-row";
 import { WorkspaceRow } from "./workspace-row";
 
@@ -80,6 +81,8 @@ export function QueueSidebar(props: PluginSidebarViewProps) {
   const labels = useLabels(useSeenLabels());
   const projects = useProjectOptions();
   const visible = useVisibleQueue(scope, now);
+  const { agent: activeAgent, workspace: activeWorkspace } = props.active;
+  useEffect(() => setActiveSession({ agent: activeAgent, workspace: activeWorkspace }), [activeAgent, activeWorkspace]);
 
   const save = (patch: Partial<Values>) => {
     if (values && settings.status === "ready") void settings.save({ ...values, ...patch }, settings.revision);
@@ -174,11 +177,12 @@ function QueueTab({ visible, values, save, now, labels, theme, layout, active, n
       actions={actions}
       open={open}
       active={active.agent?.id === item.agentId}
+      keyboard={keyboard}
     />
   );
   const options = [
     { key: QUEUE_VIEW.queue, title: "In queue", count: visible.queue.length },
-    { key: QUEUE_VIEW.removed, title: "Set aside", count: visible.removed.length },
+    { key: QUEUE_VIEW.removed, title: "Sleep", count: visible.removed.length },
   ] as const;
 
   return (
@@ -201,17 +205,12 @@ function QueueTab({ visible, values, save, now, labels, theme, layout, active, n
           );
         })}
       </View>
-      {keyboard && view === QUEUE_VIEW.queue ? (
-        <Text style={[styles.shortcut, { color: colors.foregroundMuted }]}>
-          ⌥⇧Tab: open top · again: send it to the back
-        </Text>
-      ) : null}
 
       {!visible.ready ? (
         <Text style={[styles.empty, { color: colors.foregroundMuted }]}>Loading the queue…</Text>
       ) : rows.length === 0 ? (
         <Text style={[styles.empty, { color: colors.foregroundMuted }]}>
-          {view === QUEUE_VIEW.queue ? "Queue is empty. Finished sessions land on top." : "Nothing set aside."}
+          {view === QUEUE_VIEW.queue ? "Queue is empty. Finished sessions land on top." : "No sleeping sessions."}
         </Text>
       ) : (
         rows.map(row)
@@ -413,7 +412,6 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: 8, paddingVertical: 10, gap: 2 },
   segment: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingBottom: 6 },
-  shortcut: { fontSize: 11, lineHeight: 15, paddingHorizontal: 8, paddingBottom: 6 },
   segmentItem: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
   segmentText: { fontSize: 12, fontWeight: "500" },
   empty: { fontSize: 13, paddingHorizontal: 8, paddingVertical: 12 },

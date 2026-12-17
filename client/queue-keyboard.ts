@@ -8,6 +8,8 @@ const PENDING_BACK_MS = 3000;
 
 interface KeyEventLike {
   key: string;
+  /** Physical key ("KeyL"). Option changes `key` on macOS ("Ò"), so letters match on `code`. */
+  code?: string;
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
@@ -21,9 +23,23 @@ interface KeyTarget {
   removeEventListener?(type: "keydown", listener: (event: KeyEventLike) => void, capture: boolean): void;
 }
 
-/** Option(Alt)+Shift+Tab, anywhere, including text fields. Paseo binds nothing to it. */
-function isQueueShortcut(event: KeyEventLike): boolean {
-  return event.key === "Tab" && event.shiftKey && event.altKey && !event.ctrlKey && !event.metaKey;
+const SHORTCUT = { next: "next", later: "later", sleep: "sleep" } as const;
+type Shortcut = (typeof SHORTCUT)[keyof typeof SHORTCUT];
+
+/** Shortcut labels shown next to menu items. */
+export const SHORTCUT_HINT = { next: "⌥⇧Tab", later: "⌥⇧L", sleep: "⌥⇧S" } as const;
+
+/**
+ * Option(Alt)+Shift+Tab / L / S, anywhere, including text fields. Paseo's only Option+Shift
+ * binding is W, so these are free.
+ */
+function queueShortcut(event: KeyEventLike): Shortcut | null {
+  if (!event.shiftKey || !event.altKey || event.ctrlKey || event.metaKey) return null;
+  if (event.key === "Tab") return SHORTCUT.next;
+  const letter = event.code?.startsWith("Key") ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
+  if (letter === "l") return SHORTCUT.later;
+  if (letter === "s") return SHORTCUT.sleep;
+  return null;
 }
 
 interface Options {
@@ -38,6 +54,8 @@ interface Options {
  * Option+Shift+Tab in the queue:
  *   - the top session is not open → open it;
  *   - the top session is open → send it to the back and open the next one.
+ * Option+Shift+L (Later) and Option+Shift+S (Sleep) move the open session, or the top one when
+ * the open session is not listed; when it was open, the next session opens.
  * Web and desktop only: phones have no keyboard events to listen to.
  */
 export function useQueueShortcut({ enabled, visible, actions, active, navigation }: Options): void {
@@ -73,7 +91,8 @@ export function useQueueShortcut({ enabled, visible, actions, active, navigation
     };
 
     const onKeyDown = (event: KeyEventLike) => {
-      if (!isQueueShortcut(event)) return;
+      const shortcut = queueShortcut(event);
+      if (!shortcut) return;
       event.preventDefault();
       event.stopPropagation();
       const { visible: current, active: now, actions: act } = latest.current;
@@ -82,6 +101,21 @@ export function useQueueShortcut({ enabled, visible, actions, active, navigation
       const pending = pendingBack.current;
       const queue = [...current.queue.filter((item) => !pending.has(item.agentId)), ...current.queue.filter((item) => pending.has(item.agentId))];
       const top = queue[0];
+
+      if (shortcut !== SHORTCUT.next) {
+        const openId = now.agent?.id;
+        const opened = openId ? [...current.queue, ...current.removed].find((item) => item.agentId === openId) : undefined;
+        const target = opened ?? top;
+        if (!target) return;
+        if (shortcut === SHORTCUT.later) act.later(target.agentId);
+        else act.remove(target.agentId);
+        pending.set(target.agentId, time);
+        if (target.agentId !== openId) return;
+        const next = queue.find((item) => item.agentId !== target.agentId && !pending.has(item.agentId));
+        if (next) open(next);
+        return;
+      }
+
       if (!top) return;
       if (now.agent?.id !== top.agentId) {
         open(top);

@@ -20,6 +20,7 @@ export interface FilterValues {
   titleSource: TitleSource;
   showItems: ShowItems;
   showBackground: boolean;
+  summarizeTasks: boolean;
 }
 
 type GroupMode = (typeof GROUP_MODE)[keyof typeof GROUP_MODE];
@@ -202,6 +203,7 @@ function MenuPanel({ anchor, colors, values, projects, labels, onChange }: MenuP
         <Divider colors={colors} />
         {toggle("Show background", values.showBackground, () => onChange({ showBackground: !values.showBackground }))}
         {toggle("Show sub-agents in queue", values.showSubAgents, () => onChange({ showSubAgents: !values.showSubAgents }))}
+        {toggle("Summarize tasks with Claude", values.summarizeTasks, () => onChange({ summarizeTasks: !values.summarizeTasks }))}
         {anyFilter ? (
           <>
             <Divider colors={colors} />
@@ -370,6 +372,8 @@ export interface ActionItem {
   id: string;
   label: string;
   icon: string;
+  /** Shown on the right, e.g. a keyboard shortcut. */
+  hint?: string;
   onSelect(): void;
 }
 
@@ -395,6 +399,7 @@ export function ActionMenu({ anchor, colors, items, onClose }: { anchor: Anchor 
               colors={colors}
               icon={item.icon}
               label={item.label}
+              value={item.hint}
               onPress={() => {
                 onClose();
                 // After the menu is gone, so the menu's focus restore cannot steal focus from what the item opens.

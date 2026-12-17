@@ -1,4 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import type { ComponentType } from "react";
+import { SessionBar, type ChatFooterItemProps } from "./client/session-footer";
+import { startSessionPill } from "./client/session-pill";
 import { QueueSidebar } from "./client/sidebar";
 
 const SIDEBAR_VIEW_ID = "runway";
@@ -39,6 +42,21 @@ function selectRunwaySidebarOnce(): void {
   }
 }
 
+/** Paseo 0.21 adds chat footer items; the plugin builds against 0.17, so look for it at runtime. */
+interface ChatFooterCapable {
+  addChatFooterItem?: (contribution: { id: string; Component: ComponentType<ChatFooterItemProps> }) => () => void;
+}
+
+/**
+ * Session details as a bar as wide as the chat, above the composer, where the app supports it.
+ * Older apps get a pill above the composer that opens the same details.
+ */
+function startSessionDetails(client: PluginClientContext): () => void {
+  const footer = (client as unknown as ChatFooterCapable).addChatFooterItem;
+  if (footer) return footer.call(client, { id: "session", Component: SessionBar });
+  return startSessionPill(client);
+}
+
 export default function contribute(client: PluginClientContext) {
   const stops = [
     client.addSidebarView({
@@ -48,6 +66,7 @@ export default function contribute(client: PluginClientContext) {
       Component: QueueSidebar,
     }),
   ];
+  stops.push(startSessionDetails(client));
   selectRunwaySidebarOnce();
   return () => {
     for (const stop of stops) void stop();
