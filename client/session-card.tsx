@@ -11,6 +11,8 @@ import { isHovered } from "./filter-menu";
 const REFRESH_DELAY_MS = 1200;
 /** While Claude writes the Task summary, ask again this often. */
 const SUMMARY_POLL_MS = 2500;
+/** Stop polling when a summary never arrives. */
+const SUMMARY_GIVE_UP_MS = 90 * 1000;
 /** The Later tag's purple, so the status matches the queue. */
 const LATER_COLOR = "#a855f7";
 
@@ -58,6 +60,7 @@ export function useSessionInfo(agentId: string | null): SessionInfoState {
   const [error, setError] = useState<string | null>(null);
   const loadedFor = useRef<string | null>(null);
   const [poll, setPoll] = useState(0);
+  const pendingSince = useRef<number | null>(null);
   const settings = useSettings(runwaySettings);
   const summarize = settings.status === "ready" && settings.values.summarizeTasks;
   const activity = agent ? `${agent.lastActivityAt}|${agent.status}|${agent.attentionReason ?? ""}` : "";
@@ -86,7 +89,13 @@ export function useSessionInfo(agentId: string | null): SessionInfoState {
 
   const pending = info?.agentId === agentId && info.value.summaryPending;
   useEffect(() => {
-    if (!pending) return;
+    if (!pending) {
+      pendingSince.current = null;
+      return;
+    }
+    pendingSince.current ??= Date.now();
+    // A summary can hang (a timed-out CLI call); stop asking after a while instead of forever.
+    if (Date.now() - pendingSince.current > SUMMARY_GIVE_UP_MS) return;
     const timer = setTimeout(() => setPoll((count) => count + 1), SUMMARY_POLL_MS);
     return () => clearTimeout(timer);
   }, [pending, info]);
@@ -150,7 +159,10 @@ export function SessionCard({ theme, ...context }: PluginButtonContentProps) {
           {info.since ? <Text style={[styles.muted, { color: colors.foregroundMuted }]}>{formatAgo(info.since, now)}</Text> : null}
         </View>
       </Section>
-      <Section title="Task" colors={colors}>
+      <Section title="Goal" colors={colors}>
+        <Text style={[styles.body, { color: info.goal ? colors.foreground : colors.foregroundMuted }]}>{info.goal ?? "No goal yet."}</Text>
+      </Section>
+      <Section title="Now" colors={colors}>
         <Text style={[styles.body, { color: info.summary ? colors.foreground : colors.foregroundMuted }]}>{info.summary ?? "No summary yet."}</Text>
       </Section>
       <Section title="Issues" colors={colors}>

@@ -60,7 +60,7 @@ function statusOf(entry: QueueEntry | null): Pick<SessionInfo, "status" | "since
   return { status: entry.reason === QUEUE_REASON.failed ? SESSION_STATUS.failed : SESSION_STATUS.done, since: entry.finishedAt };
 }
 
-type Conversation = Omit<SessionInfo, "status" | "since" | "summary" | "summarySource" | "summaryPending"> & {
+type Conversation = Omit<SessionInfo, "status" | "since" | "summary" | "goal" | "summarySource" | "summaryPending"> & {
   fallbackSummary: string | null;
   fallbackSource: "agent" | "firstMessage" | null;
   messages: ConversationMessage[];
@@ -83,12 +83,13 @@ export class SessionInfoReader {
       cached.value.catch(() => this.cache.delete(agentId));
     }
     const { messages, fallbackSummary, fallbackSource, ...rest } = await cached.value;
-    const llm = summarize ? await this.summarizer.get(agentId, messages) : { text: null, pending: false };
+    const llm = summarize ? await this.summarizer.get(agentId, messages) : { summary: null, pending: false, changed: false };
     return {
       ...rest,
-      summary: llm.text ?? fallbackSummary,
-      summarySource: llm.text ? "llm" : fallbackSource,
-      summaryPending: llm.pending,
+      summary: llm.summary?.now ?? fallbackSummary,
+      goal: llm.summary?.goal ?? null,
+      summarySource: llm.summary ? "llm" : fallbackSource,
+      summaryPending: llm.pending || llm.changed,
       ...statusOf(entry),
     };
   }

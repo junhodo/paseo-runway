@@ -1,7 +1,7 @@
 # Runway
 
 Every agent session lined up in one sidebar: a queue to work through, and your workspaces.
-On desktop and web, Runway becomes your sidebar the first time the plugin loads (once; switch back in Settings → Appearance → Sidebar). On phones, pick it there yourself.
+Runway becomes your sidebar the first time the plugin loads on a device (once; switch back in Settings → Appearance → Sidebar). On Paseo 0.21+ phones this happens through a **Runway queue** row in the stock sidebar, which also switches back to Runway later.
 
 ## Queue
 
@@ -16,12 +16,13 @@ On desktop and web, Runway becomes your sidebar the first time the plugin loads 
 - On desktop:
   - **Option+Shift+Tab** opens the top session; pressed again, it sends that session to the back and opens the next one.
   - **Option+Shift+L** marks the open session Later, and **Option+Shift+S** puts it to sleep. Either one opens the next session.
+- On phones (Paseo 0.21+), pills above the composer do the same: **Top** opens the session on top of the queue (or says you are already there), **Later** and **Sleep** move this session and open the next one.
 
 ## Session bar
 
-A bar as wide as the chat, right above the composer, shows the open session's facts. Folded, it is one line: status, the main issue, and the task. Press it to unfold:
+A bar as wide as the chat, right above the composer, shows the open session's facts. Folded, it is one line: status, the main issue, and the goal. Press it to unfold:
 
-- **Task**: the session's own "… 작업입니다" line, or the start of your first message. Turn on **Summarize tasks with Claude** in the Display menu to get a one-line summary of what the session is doing now, written by Claude Haiku through the `claude` CLI on the daemon machine (sends the first request and the last 8 messages, clipped). Off by default.
+- **Goal** and **Now**: what the session is for, and what it is doing right now. Turn on **Summarize tasks with Claude** in the Display menu to have Claude Haiku write both through the `claude` CLI on the daemon machine (sends the first request and the last 8 messages, clipped); they refresh as the session works. Off by default; then Now shows the session's own "… 작업입니다" line or the start of your first message.
 - **Issues**: Linear issues and GitHub pull requests or issues mentioned in the conversation. A bare id such as `ABC-12` links once a Linear link with the same prefix appears.
 - **Threads**: Slack and Discord thread links.
 - **You said**: your last message.

@@ -12,7 +12,8 @@ Every agent session in [Paseo](https://paseo.sh), lined up in one sidebar. Finis
 - **Later** (Option+Shift+L) pins a session at the bottom of the queue with a purple tag, for things you must come back to.
 - **Sleep** (Option+Shift+S) takes a session out of the queue until it runs again or you wake it.
 - One ⋮ button per row holds every move, so the list stays clean.
-- **Session bar** above the composer, folded to one line: status, what the task is, linked Linear and GitHub issues, Slack threads, and your last message. Paseo 0.21+; older apps get a pill that opens the same details.
+- **Session bar** above the composer, folded to one line: status, the session's goal and what it is doing now, linked Linear and GitHub issues, Slack threads, and your last message. Paseo 0.21+; older apps get a pill that opens the same details.
+- **On phones**, Top / Later / Sleep pills above the composer move the session and open the top of the queue.
 - **Workspaces.** Your workspaces, grouped by project or status, with fold, add, rename, and archive.
 - **Display menu** like Paseo's own: grouping, sort, title, visible fields, a project filter, and label filters that can include *or exclude* a label.
 
@@ -24,7 +25,7 @@ paseo plugin add git:junhodo/paseo-runway
 
 Requires Paseo 0.17.4 or later.
 
-On desktop and web, Runway becomes your sidebar the first time the plugin loads. This happens once; switch back any time in **Settings → Appearance → Sidebar**. On iOS and Android, pick **Runway** there yourself.
+Runway becomes your sidebar the first time the plugin loads on a device. This happens once; switch back any time in **Settings → Appearance → Sidebar**. On iOS and Android (Paseo 0.21+), a **Runway queue** row in the stock sidebar does the first switch and switches back later.
 
 <p align="center">
   <img src="assets/queue.png" width="49%" alt="The Queue tab with a waiting session on top, finished sessions below, and running sessions at the back">
@@ -42,7 +43,7 @@ Every session of the workspaces that pass your filters shows in either **In queu
 - The server keeps an index of every active agent, the same list `paseo ls` shows, and streams it to the sidebar through a subscription. It resyncs every 30 seconds and patches the index from the `agent.turn`, `agent.permission`, `agent.create`, `agent.archive`, and `agent.close` hooks in between.
 - Queue position is stored on each agent under the metadata key `homeQueue`, so it survives restarts and follows you across devices.
 - The Session bar reads the open session's recent timeline through the plugin server (`agents.ref(id).timeline.refetch`) and finds links with patterns.
-- **Task** (opt-in: Display menu → **Summarize tasks with Claude**, off by default) is a one-line summary written by Claude Haiku through the `claude` CLI on the daemon machine, with that CLI's own login and proxy (only `apiKeyHelper` and `env` from `~/.claude/settings.json`; no hooks, plugins, or MCP servers). The opening request and the last 8 messages, clipped, are sent. Only sessions you open are summarized, again after each finished turn. Summaries are kept in `$PASEO_HOME/plugin-data/paseo-runway/task-summaries.json`. Without the CLI, Task shows the session's own "… 작업입니다" line or your first message.
+- **Goal** and **Now** (opt-in: Display menu → **Summarize tasks with Claude**, off by default) are two lines written by Claude Haiku through the `claude` CLI on the daemon machine, with that CLI's own login and proxy (only `apiKeyHelper` and `env` from `~/.claude/settings.json`; no hooks, plugins, or MCP servers). The opening request and the last 8 messages, clipped, are sent. Only sessions you open are summarized, again when they have new activity. Summaries are kept in `$PASEO_HOME/plugin-data/paseo-runway/task-summaries.json`. Without the CLI, Now shows the session's own "… 작업입니다" line or your first message.
 - Label names come from `$PASEO_HOME/projects/workspace-labels.json`.
 - Display settings are stored per device.
 - No network access and no runtime dependencies.

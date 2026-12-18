@@ -130,14 +130,15 @@ export function SessionBar({ agentId, theme, layout }: ChatFooterItemProps) {
         </Text>
         {issue ? <Text style={[styles.issue, { color: colors.accent }]}>{issue}</Text> : null}
         <Text numberOfLines={1} style={[styles.summary, { color: colors.foregroundMuted }]}>
-          {info.summary ?? ""}
+          {info.goal ?? info.summary ?? ""}
         </Text>
         <Icon name={expanded ? "ChevronDown" : "ChevronUp"} size={14} color={colors.foregroundMuted} />
       </Pressable>
 
       {expanded ? (
         <View style={[styles.body, { borderColor: colors.border }]}>
-          {info.summary ? <Row label="Task" colors={colors}><Text style={[styles.text, { color: colors.foreground }]}>{info.summary}</Text></Row> : null}
+          {info.goal ? <Row label="Goal" colors={colors}><Text style={[styles.text, { color: colors.foreground }]}>{info.goal}</Text></Row> : null}
+          {info.summary ? <Row label="Now" colors={colors}><Text style={[styles.text, { color: colors.foreground }]}>{info.summary}</Text></Row> : null}
           {info.issues.length ? (
             <Row label="Issues" colors={colors}>
               <Links links={info.issues} icon="SquareCheck" colors={colors} inline />

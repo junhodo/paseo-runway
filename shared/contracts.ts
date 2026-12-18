@@ -39,7 +39,7 @@ export const QUEUE_VIEW = {
 export const runwaySettings = defineSettings({
   id: "runway",
   scope: "device",
-  version: 5,
+  version: 6,
   schema: z.object({
     /** One label filter for the queue, the workspace list, and the Home screen. */
     labelFilter: labelFilterSchema.default(EMPTY_LABEL_FILTER),
@@ -62,6 +62,8 @@ export const runwaySettings = defineSettings({
     queueView: z.enum([QUEUE_VIEW.queue, QUEUE_VIEW.removed]).default(QUEUE_VIEW.queue),
     /** Task in the session bar is summarized by Claude (sends conversation excerpts). Off until you turn it on. */
     summarizeTasks: z.boolean().default(false),
+    /** Runway was picked as the sidebar once on this device (phones have no other way to do it). */
+    sidebarPicked: z.boolean().default(false),
   }),
   migrate: (values, fromVersion) => {
     if (!values || typeof values !== "object") return values;
@@ -69,7 +71,7 @@ export const runwaySettings = defineSettings({
       const old = values as { queueFilter?: unknown; sidebarFilter?: unknown; showSubAgents?: unknown };
       return { labelFilter: old.sidebarFilter ?? old.queueFilter, showSubAgents: old.showSubAgents };
     }
-    // v2 → v3 → v4 → v5 only add fields with defaults.
+    // v2 → v3 → v4 → v5 → v6 only add fields with defaults.
     return values;
   },
 });
@@ -145,7 +147,9 @@ export const sessionInfoRpc = defineRpc({
     found: z.boolean(),
     issues: z.array(sessionLinkSchema),
     threads: z.array(sessionLinkSchema),
-    /** Claude's one-line summary; until it exists, the session's own "… 작업입니다" line or your first message. */
+    /** What the session is for, in one line. Only present when Claude summarized it. */
+    goal: z.string().nullable().default(null),
+    /** What the session is doing right now. Claude's line, else the session's own "… 작업입니다" line or your first message. */
     summary: z.string().nullable(),
     summarySource: z.enum(["llm", "agent", "firstMessage"]).nullable(),
     /** A fresher summary is being written; ask again shortly. */
