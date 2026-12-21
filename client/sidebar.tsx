@@ -17,6 +17,7 @@ import {
   type WorkspaceLabel,
 } from "../shared/contracts";
 import type { LabelFilter } from "../shared/label-filter";
+import { NO_PROJECT_KEY, projectKeyOf, projectTitleOf } from "../shared/project";
 import { CountBadge, useLabels, useNow, type ThemeColors } from "./common";
 import { FilterMenuButton } from "./filter-menu";
 import {
@@ -282,7 +283,7 @@ function WorkspacesTab(props: WorkspacesTabProps) {
     groupBy: (workspace) =>
       byStatus
         ? { key: `${STATUS_KEY_PREFIX}${workspace.indicator}`, title: workspace.indicator }
-        : { key: workspace.project.key, title: workspace.projectDisplayName },
+        : { key: projectKeyOf(workspace), title: projectTitleOf(workspace) },
     orderBy: (a, b) => {
       if (!!a.pinnedAt !== !!b.pinnedAt) return a.pinnedAt ? -1 : 1;
       return sortTime(b) - sortTime(a);
@@ -312,6 +313,7 @@ function WorkspacesTab(props: WorkspacesTabProps) {
               firstWorkspace={group.items[0]}
               colors={colors}
               alwaysShowAdd={layout.compact}
+              isNoProject={!byStatus && group.key === NO_PROJECT_KEY}
               statusTone={status ? colors[status.tone] : undefined}
               onToggle={() => onToggleProject(group.key)}
               onAdd={(project) => navigation.openProject(project)}
@@ -349,6 +351,8 @@ interface ProjectHeaderProps {
   colors: ThemeColors;
   /** Touch layouts have no hover, so the add button always shows. */
   alwaysShowAdd: boolean;
+  /** True for the synthetic "No project" group: renders a folder icon instead of an initial. */
+  isNoProject?: boolean;
   /** Set for a status group: a colored dot instead of the project initial, and no "+". */
   statusTone?: string;
   onToggle(): void;
@@ -377,6 +381,10 @@ function ProjectHeader(props: ProjectHeaderProps) {
             {props.statusTone ? (
               <View style={styles.projectIcon}>
                 <View style={[styles.statusDot, { backgroundColor: props.statusTone }]} />
+              </View>
+            ) : props.isNoProject ? (
+              <View style={[styles.projectIcon, { backgroundColor: colors.surface2 }]}>
+                <Icon name="Folder" size={12} color={colors.foregroundMuted} />
               </View>
             ) : (
               <View style={[styles.projectIcon, { backgroundColor: colors.surface2 }]}>
