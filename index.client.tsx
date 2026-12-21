@@ -5,6 +5,7 @@ import { startSessionPill } from "./client/session-pill";
 import { QueueSidebar } from "./client/sidebar";
 import { makeRunwaySwitch } from "./client/sidebar-switch";
 import { NEXT_SCREEN_ID, NextSessionScreen, startMobilePills } from "./client/mobile-pills";
+import { startSessionSearch } from "./client/session-search";
 
 const SIDEBAR_VIEW_ID = "runway";
 /** Paseo stores the chosen sidebar view per device under this key, as "<plugin id>/<view id>". */
@@ -71,6 +72,7 @@ export default function contribute(client: PluginClientContext) {
   stops.push(startSessionDetails(client));
   stops.push(client.addScreen({ id: NEXT_SCREEN_ID, title: "Next session", Component: NextSessionScreen }));
   stops.push(startMobilePills(client));
+  stops.push(startSessionSearch(client));
   stops.push(client.addSidebarFooterItem({ id: "runway-switch", title: "Runway queue", Component: makeRunwaySwitch(client, SIDEBAR_VIEW_ID) }));
   selectRunwaySidebarOnce();
   return () => {

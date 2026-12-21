@@ -169,3 +169,24 @@ export const sessionInfoRpc = defineRpc({
   }),
 });
 export type SessionInfo = z.infer<(typeof sessionInfoRpc)["output"]>;
+
+const searchDocSchema = z.object({
+  agentId: z.string(),
+  title: z.string(),
+  goal: z.string().nullable(),
+  now: z.string().nullable(),
+  issues: z.array(z.string()),
+  threads: z.array(z.string()),
+  lastMessage: z.string().nullable(),
+});
+export type SearchDoc = z.infer<typeof searchDocSchema>;
+
+/**
+ * What ⌘K can match for each session: its summary, issues, threads, and your last message.
+ * Pushed on subscribe and whenever a session's entry changes.
+ */
+export const sessionSearchWatch = defineSubscription({
+  name: "sessions.search",
+  input: z.object({}),
+  event: z.object({ docs: z.array(searchDocSchema) }),
+});

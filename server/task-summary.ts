@@ -101,6 +101,13 @@ export class TaskSummarizer {
     this.stale.add(agentId);
   }
 
+  /** The stored summary, without starting a new one. */
+  async peek(agentId: string): Promise<TaskSummary | null> {
+    await this.loaded;
+    const stored = this.summaries.get(agentId);
+    return stored ? { goal: stored.goal, now: stored.now } : null;
+  }
+
   /** True once after a summary was written or rewritten, then false until the next one. */
   takeChanged(agentId: string): boolean {
     return this.changed.delete(agentId);

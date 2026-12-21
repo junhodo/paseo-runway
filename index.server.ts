@@ -1,12 +1,13 @@
-import type { PaseoApi } from "@getpaseo/client";
+import type { PaseoApi } from "./server/paseo-api";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { QUEUE_ACTION, listLabelsRpc, queueMoveRpc, queueWatch, sessionInfoRpc, type WorkspaceLabel } from "./shared/contracts";
+import { QUEUE_ACTION, listLabelsRpc, queueMoveRpc, queueWatch, sessionInfoRpc, sessionSearchWatch, type WorkspaceLabel } from "./shared/contracts";
 import { QUEUE_REASON, QUEUE_STATE, laterEntry, removedEntry, restoredEntry, sentBackEntry } from "./shared/queue";
 import { QueueIndex } from "./server/queue-index";
 import { SessionInfoReader } from "./server/session-info";
+import { SessionSearch } from "./server/session-search";
 import { TaskSummarizer } from "./server/task-summary";
 
 const LOG_PREFIX = "[runway]";
@@ -17,6 +18,8 @@ const LABELS_PATH = join(PASEO_HOME, "projects", "workspace-labels.json");
 const SUMMARIES_PATH = join(PASEO_HOME, "plugin-data", "paseo-runway", "task-summaries.json");
 /** Full resync catches changes no hook reports: archived workspaces, edits from other tools. */
 const RESYNC_INTERVAL_MS = 30 * 1000;
+/** How often the ⌘K search index reads a few more sessions. */
+const SEARCH_CRAWL_INTERVAL_MS = 20 * 1000;
 
 async function readLabels(): Promise<WorkspaceLabel[]> {
   try {
@@ -36,6 +39,7 @@ export default function contribute(server: PluginServerContext) {
   const log = (...args: unknown[]) => console.log(LOG_PREFIX, ...args);
   const summarizer = new TaskSummarizer(SUMMARIES_PATH, log);
   const sessions = new SessionInfoReader(summarizer, log);
+  const search = new SessionSearch(index, sessions, summarizer, log);
   // The server context has no API handle of its own; hooks and handlers lend one.
   let paseo: PaseoApi | null = null;
   const remember = (api: PaseoApi) => {
@@ -46,6 +50,9 @@ export default function contribute(server: PluginServerContext) {
   const timer = setInterval(() => {
     if (paseo) void index.sync(paseo).catch((error) => index.logError("resync failed:", error));
   }, RESYNC_INTERVAL_MS);
+  const searchTimer = setInterval(() => {
+    if (paseo) void search.crawl(paseo).catch((error) => log("search crawl failed:", error));
+  }, SEARCH_CRAWL_INTERVAL_MS);
 
   const run = (label: string, work: Promise<void>) => work.catch((error) => index.logError(label, error));
 
@@ -96,6 +103,7 @@ export default function contribute(server: PluginServerContext) {
       remember(context.paseo);
       index.forget(agent.id);
       summarizer.forget(agent.id);
+      search.forget(agent.id);
       await run("recheck:", index.recheck(context.paseo));
     }),
     server.addHook("agent.close.after", async ({ agent }, context) => {
@@ -131,6 +139,14 @@ export default function contribute(server: PluginServerContext) {
     return { ok: true };
   });
 
+  // Synchronous on purpose, like queue.watch: a returned promise would close the subscription.
+  server.handle(sessionSearchWatch, (_input, context) => {
+    remember(context.paseo);
+    const stop = search.subscribe((docs) => void context.push({ docs }));
+    context.signal.addEventListener("abort", stop, { once: true });
+    void context.push({ docs: search.snapshot() });
+  });
+
   server.handle(sessionInfoRpc, async ({ agentId, summarize }, context) => {
     remember(context.paseo);
     return sessions.read(context.paseo, agentId, index.get(agentId)?.entry ?? null, summarize);
@@ -139,6 +155,7 @@ export default function contribute(server: PluginServerContext) {
 
   return () => {
     clearInterval(timer);
+    clearInterval(searchTimer);
     for (const stop of stops) stop();
   };
 }

@@ -1,4 +1,4 @@
-import type { PaseoApi } from "@getpaseo/client";
+import type { PaseoApi } from "./paseo-api";
 import type { QueueItem } from "../shared/contracts";
 import {
   QUEUE_METADATA_KEY,

@@ -10,6 +10,8 @@ import { scopeOf, useVisibleQueue } from "./queue-hooks";
 export const NEXT_SCREEN_ID = "next";
 /** The session just moved; skip it even if the queue has not caught up yet. */
 const SKIP_PARAM = "skip";
+/** Open this exact session instead of the top of the queue (⌘K search results). */
+export const OPEN_PARAM = "open";
 /** Give the server's queue push a moment to reflect the move before picking the top. */
 const SETTLE_MS = 400;
 
@@ -113,6 +115,7 @@ export function NextSessionScreen({ params, navigation, theme }: PluginScreenPro
   const [settled, setSettled] = useState(false);
   const opened = useRef(false);
   const skip = params[SKIP_PARAM];
+  const target = params[OPEN_PARAM];
 
   useEffect(() => {
     const timer = setTimeout(() => setSettled(true), SETTLE_MS);
@@ -122,12 +125,18 @@ export function NextSessionScreen({ params, navigation, theme }: PluginScreenPro
   const next = topOf(visible.queue.filter((item) => item.agentId !== skip));
 
   useEffect(() => {
-    if (opened.current || !settled || !visible.ready || !next || !navigation) return;
+    if (!target || opened.current || !navigation) return;
+    opened.current = true;
+    navigation.openAgent({ agentId: target });
+  }, [target, navigation]);
+
+  useEffect(() => {
+    if (target || opened.current || !settled || !visible.ready || !next || !navigation) return;
     opened.current = true;
     navigation.openAgent({ agentId: next.agentId });
   }, [settled, visible.ready, next, navigation]);
 
-  const message = !visible.ready || !settled ? "Opening the next session…" : next ? "Opening the next session…" : "The queue is empty.";
+  const message = target ? "Opening the session…" : !visible.ready || !settled ? "Opening the next session…" : next ? "Opening the next session…" : "The queue is empty.";
   return (
     <View style={[styles.screen, { backgroundColor: colors.surface0 }]}>
       <Text style={[styles.text, { color: colors.foregroundMuted }]}>{message}</Text>

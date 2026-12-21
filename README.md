@@ -14,6 +14,7 @@ Every agent session in [Paseo](https://paseo.sh), lined up in one sidebar. Finis
 - One ⋮ button per row holds every move, so the list stays clean.
 - **Session bar** above the composer, folded to one line: status, the session's goal and what it is doing now, linked Linear and GitHub issues, Slack threads, and your last message. Paseo 0.21+; older apps get a pill that opens the same details.
 - **On phones**, Top / Later / Sleep pills above the composer move the session and open the top of the queue.
+- **⌘K search** finds sessions by their goal, what they are doing now, linked issues and threads, and your last message, not only by title.
 - **Workspaces.** Your workspaces, grouped by project or status, with fold, add, rename, and archive.
 - **Display menu** like Paseo's own: grouping, sort, title, visible fields, a project filter, and label filters that can include *or exclude* a label.
 
@@ -44,6 +45,7 @@ Every session of the workspaces that pass your filters shows in either **In queu
 - Queue position is stored on each agent under the metadata key `homeQueue`, so it survives restarts and follows you across devices.
 - The Session bar reads the open session's recent timeline through the plugin server (`agents.ref(id).timeline.refetch`) and finds links with patterns.
 - **Goal** and **Now** (opt-in: Display menu → **Summarize tasks with Claude**, off by default) are two lines written by Claude Haiku through the `claude` CLI on the daemon machine, with that CLI's own login and proxy (only `apiKeyHelper` and `env` from `~/.claude/settings.json`; no hooks, plugins, or MCP servers). The opening request and the last 8 messages, clipped, are sent. Only sessions you open are summarized, again when they have new activity. Summaries are kept in `$PASEO_HOME/plugin-data/paseo-runway/task-summaries.json`. Without the CLI, Now shows the session's own "… 작업입니다" line or your first message.
+- **⌘K search** gets one item per live session from the server. The server reads each session's conversation at most every 10 minutes, and again whenever you open it, and adds the stored Goal and Now. Sessions you never opened have no Goal or Now yet, so they match on issues, threads, and your last message.
 - Label names come from `$PASEO_HOME/projects/workspace-labels.json`.
 - Display settings are stored per device.
 - No network access and no runtime dependencies.

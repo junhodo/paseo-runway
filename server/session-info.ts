@@ -1,4 +1,4 @@
-import type { PaseoApi } from "@getpaseo/client";
+import type { PaseoApi } from "./paseo-api";
 import { SESSION_STATUS, type SessionInfo } from "../shared/contracts";
 import { QUEUE_REASON, QUEUE_STATE, type QueueEntry } from "../shared/queue";
 import type { TaskSummarizer } from "./task-summary";
@@ -60,7 +60,7 @@ function statusOf(entry: QueueEntry | null): Pick<SessionInfo, "status" | "since
   return { status: entry.reason === QUEUE_REASON.failed ? SESSION_STATUS.failed : SESSION_STATUS.done, since: entry.finishedAt };
 }
 
-type Conversation = Omit<SessionInfo, "status" | "since" | "summary" | "goal" | "summarySource" | "summaryPending"> & {
+export type Conversation = Omit<SessionInfo, "status" | "since" | "summary" | "goal" | "summarySource" | "summaryPending"> & {
   fallbackSummary: string | null;
   fallbackSource: "agent" | "firstMessage" | null;
   messages: ConversationMessage[];
@@ -74,15 +74,23 @@ export class SessionInfoReader {
     private readonly log: (...args: unknown[]) => void,
   ) {}
 
-  async read(paseo: PaseoApi, agentId: string, entry: QueueEntry | null, summarize: boolean): Promise<SessionInfo> {
+  /** Called with every conversation read, so the search index stays current for sessions you open. */
+  onConversation: ((agentId: string, conversation: Conversation) => void) | null = null;
+
+  /** The session's recent conversation, read at most once per few seconds. */
+  conversation(paseo: PaseoApi, agentId: string): Promise<Conversation> {
     const now = Date.now();
     let cached = this.cache.get(agentId);
     if (!cached || now - cached.at > CACHE_MS) {
       cached = { at: now, value: this.load(paseo, agentId) };
       this.cache.set(agentId, cached);
-      cached.value.catch(() => this.cache.delete(agentId));
+      cached.value.then((value) => this.onConversation?.(agentId, value)).catch(() => this.cache.delete(agentId));
     }
-    const { messages, fallbackSummary, fallbackSource, ...rest } = await cached.value;
+    return cached.value;
+  }
+
+  async read(paseo: PaseoApi, agentId: string, entry: QueueEntry | null, summarize: boolean): Promise<SessionInfo> {
+    const { messages, fallbackSummary, fallbackSource, ...rest } = await this.conversation(paseo, agentId);
     const llm = summarize ? await this.summarizer.get(agentId, messages) : { summary: null, pending: false, changed: false };
     return {
       ...rest,
