@@ -4,6 +4,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import type { QueueItem } from "../shared/contracts";
+import { formatWorkspaceWhere } from "../shared/project";
 import { QUEUE_REASON, QUEUE_STATE } from "../shared/queue";
 import { labelColor, type ThemeColors } from "./common";
 import { ActionMenu, isHovered, type ActionItem, type Anchor } from "./filter-menu";
@@ -159,9 +160,9 @@ const LATER_COLOR = "purple";
 
 
 
-/** "[project] workspace", nothing else. */
+/** "[project] workspace", or just "workspace" when it belongs to no project. */
 function whereLine(workspace: PluginWorkspaceSnapshot | null): string {
-  return workspace ? `[${workspace.projectDisplayName}] ${workspace.title || workspace.name}` : "";
+  return formatWorkspaceWhere(workspace);
 }
 
 const SPIN_DURATION_MS = 900;

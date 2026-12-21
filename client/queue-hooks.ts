@@ -8,7 +8,16 @@ import {
   type QueueItem,
 } from "../shared/contracts";
 import { EMPTY_LABEL_FILTER, matchesLabelFilter, type LabelFilter } from "../shared/label-filter";
+import {
+  NO_PROJECT_KEY,
+  matchesProjectFilter,
+  projectOptionGroupOf,
+  toProjectOptions,
+  type ProjectOption,
+} from "../shared/project";
 import { QUEUE_STATE, compareEntries, isVisibleIn } from "../shared/queue";
+
+export type { ProjectOption };
 
 export interface QueueScope {
   /** Undefined means every host (sidebar views are not tied to one host). */
@@ -34,11 +43,11 @@ export function scopeOf(
 
 /** The shared workspace filter: project selection plus label include/exclude. */
 export function workspacePasses(
-  workspace: { labels: readonly string[]; project: { key: string } },
+  workspace: { labels: readonly string[]; project?: { key: string } | null },
   filter: LabelFilter,
   projects: readonly string[],
 ): boolean {
-  if (projects.length > 0 && !projects.includes(workspace.project.key)) return false;
+  if (!matchesProjectFilter(workspace, projects)) return false;
   return matchesLabelFilter(workspace.labels, filter);
 }
 
@@ -73,7 +82,8 @@ export function useVisibleQueue(scope: QueueScope, now: Date): VisibleQueue {
     const agentRefs = new Map(loadedAgents.map((ref) => [ref.id, ref] as const));
     const knownIds = new Set(workspaceRefs.keys());
     const allowedIds = new Set(allowed.map((ref) => ref.id));
-    const unknownPasses = scope.projects.length === 0 && matchesLabelFilter([], scope.filter);
+    const unknownPasses =
+      (scope.projects.length === 0 || scope.projects.includes(NO_PROJECT_KEY)) && matchesLabelFilter([], scope.filter);
     const visible = (workspaceId: string | null, isSubAgent: boolean) => {
       if (isSubAgent && !scope.showSubAgents) return false;
       // Clients hold every live workspace, so an unknown id means the workspace was archived.
@@ -142,44 +152,13 @@ export function useQueueActions(): QueueActions {
   );
 }
 
-export interface ProjectOption {
-  key: string;
-  title: string;
-  /** Set when two projects share a name: the folder that tells them apart. */
-  detail?: string;
-}
-
-const PROJECT_TITLE_SEPARATOR = "\u0000";
-
-function parentFolder(rootPath: string): string {
-  const parts = rootPath.replace(/\/+$/, "").split("/");
-  return parts.slice(-2, -1)[0] ?? rootPath;
-}
-
 /** Projects that have live workspaces, by name. */
 export function useProjectOptions(hostId?: string): ProjectOption[] {
   const groups = useWorkspaces({
     hosts: hostId ? [hostId] : undefined,
     where: (workspace) => !workspace.background && !workspace.archivingAt,
     // Group titles carry the root path too, to tell same-named projects apart.
-    groupBy: (workspace) => ({
-      key: workspace.project.key,
-      title: `${workspace.projectDisplayName}${PROJECT_TITLE_SEPARATOR}${workspace.projectRootPath}`,
-    }),
+    groupBy: (workspace) => projectOptionGroupOf(workspace),
   });
-  return useMemo(() => {
-    const options = groups.map((group) => {
-      const [title = group.key, rootPath = ""] = (group.title ?? group.key).split(PROJECT_TITLE_SEPARATOR);
-      return { key: group.key, title, rootPath };
-    });
-    const counts = new Map<string, number>();
-    for (const option of options) counts.set(option.title, (counts.get(option.title) ?? 0) + 1);
-    return options
-      .map(({ key, title, rootPath }) => ({
-        key,
-        title,
-        ...((counts.get(title) ?? 0) > 1 && rootPath ? { detail: parentFolder(rootPath) } : {}),
-      }))
-      .sort((a, b) => a.title.localeCompare(b.title) || (a.detail ?? "").localeCompare(b.detail ?? ""));
-  }, [groups]);
+  return useMemo(() => toProjectOptions(groups), [groups]);
 }

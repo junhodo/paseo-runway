@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dimensions, Modal, Pressable, ScrollView, StyleSheet, Text, View, type PressableStateCallbackType } from "react-native";
 import { GROUP_MODE, TITLE_SOURCE, WORKSPACE_SORT, type ShowItemKey, type ShowItems, type WorkspaceLabel } from "../shared/contracts";
 import { UNLABELLED, cycleLabel, isFilterActive, labelMode, type LabelFilter } from "../shared/label-filter";
+import { NO_PROJECT_KEY } from "../shared/project";
 import {
   DEFAULT_SHORTCUTS,
   SHORTCUT_ACTION,
@@ -318,10 +319,14 @@ export function Divider({ colors }: { colors: ThemeColors }) {
   return <View style={[styles.divider, { backgroundColor: colors.border }]} />;
 }
 
-function ProjectBadge({ title, colors }: { title: string; colors: ThemeColors }) {
+function ProjectBadge({ title, colors, noProject }: { title: string; colors: ThemeColors; noProject?: boolean }) {
   return (
     <View style={[styles.badge, { backgroundColor: colors.surface2 }]}>
-      <Text style={[styles.badgeText, { color: colors.foregroundMuted }]}>{title.charAt(0).toUpperCase()}</Text>
+      {noProject ? (
+        <Icon name="Folder" size={10} color={colors.foregroundMuted} />
+      ) : (
+        <Text style={[styles.badgeText, { color: colors.foregroundMuted }]}>{title.charAt(0).toUpperCase()}</Text>
+      )}
     </View>
   );
 }
@@ -345,7 +350,7 @@ function ProjectList({ colors, projects, selected, onChange }: ProjectListProps)
             colors={colors}
             label={project.title}
             detail={project.detail}
-            leading={<ProjectBadge title={project.title} colors={colors} />}
+            leading={<ProjectBadge title={project.title} colors={colors} noProject={project.key === NO_PROJECT_KEY} />}
             checked={on}
             onPress={() => onChange(on ? selected.filter((key) => key !== project.key) : [...selected, project.key])}
           />
