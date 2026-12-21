@@ -1,5 +1,6 @@
 import { defineRpc, defineSettings, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
+import { DEFAULT_SHORTCUTS } from "./shortcuts";
 import { EMPTY_LABEL_FILTER } from "./label-filter";
 
 const labelFilterSchema = z.object({
@@ -39,7 +40,7 @@ export const QUEUE_VIEW = {
 export const runwaySettings = defineSettings({
   id: "runway",
   scope: "device",
-  version: 6,
+  version: 7,
   schema: z.object({
     /** One label filter for the queue, the workspace list, and the Home screen. */
     labelFilter: labelFilterSchema.default(EMPTY_LABEL_FILTER),
@@ -64,6 +65,10 @@ export const runwaySettings = defineSettings({
     summarizeTasks: z.boolean().default(false),
     /** Runway was picked as the sidebar once on this device (phones have no other way to do it). */
     sidebarPicked: z.boolean().default(false),
+    /** Queue shortcuts, as "Alt+Shift+L"; null turns one off. */
+    shortcuts: z
+      .object({ next: z.string().nullable(), later: z.string().nullable(), sleep: z.string().nullable() })
+      .default(DEFAULT_SHORTCUTS),
   }),
   migrate: (values, fromVersion) => {
     if (!values || typeof values !== "object") return values;
@@ -71,7 +76,7 @@ export const runwaySettings = defineSettings({
       const old = values as { queueFilter?: unknown; sidebarFilter?: unknown; showSubAgents?: unknown };
       return { labelFilter: old.sidebarFilter ?? old.queueFilter, showSubAgents: old.showSubAgents };
     }
-    // v2 → v3 → v4 → v5 → v6 only add fields with defaults.
+    // v2 → v3 → … → v7 only add fields with defaults.
     return values;
   },
 });

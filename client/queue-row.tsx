@@ -8,7 +8,7 @@ import { QUEUE_REASON, QUEUE_STATE } from "../shared/queue";
 import { labelColor, type ThemeColors } from "./common";
 import { ActionMenu, isHovered, type ActionItem, type Anchor } from "./filter-menu";
 import type { QueueActions } from "./queue-hooks";
-import { SHORTCUT_HINT } from "./queue-keyboard";
+import type { ShortcutAction } from "../shared/shortcuts";
 
 /**
  * How a row opens its session. Screens can open any agent by id. Sidebar views need the agent's
@@ -29,12 +29,12 @@ interface QueueRowProps {
   compact?: boolean;
   active?: boolean;
   divider?: boolean;
-  /** Show keyboard shortcuts next to menu items (web and desktop). */
-  keyboard?: boolean;
+  /** Keyboard shortcuts shown next to menu items (web and desktop). */
+  hints?: Partial<Record<ShortcutAction, string>>;
 }
 
 export function QueueRow(props: QueueRowProps) {
-  const { item, colors, actions, open, compact, active, divider, keyboard } = props;
+  const { item, colors, actions, open, compact, active, divider, hints } = props;
   const agent = useAgent(props.agentRef ?? "");
   const workspace = useWorkspace(props.workspaceRef ?? "");
   const [waitingForAgent, setWaitingForAgent] = useState(false);
@@ -69,7 +69,7 @@ export function QueueRow(props: QueueRowProps) {
   const title = agent?.title || item.title || workspace?.title || workspace?.name || "Untitled session";
   const isRemoved = entry.state === QUEUE_STATE.removed;
   const dimmed = isRemoved || entry.running || entry.later;
-  const menuItems = moveOptions(item, actions, keyboard);
+  const menuItems = moveOptions(item, actions, hints ?? {});
 
   return (
     <View
@@ -138,9 +138,9 @@ export function QueueRow(props: QueueRowProps) {
  *   Later → Back to queue, Sleep;
  *   Sleep → Back to queue, Later.
  */
-function moveOptions(item: QueueItem, actions: QueueActions, keyboard: boolean | undefined): ActionItem[] {
+function moveOptions(item: QueueItem, actions: QueueActions, hints: Partial<Record<ShortcutAction, string>>): ActionItem[] {
   const { entry, agentId } = item;
-  const hint = (key: keyof typeof SHORTCUT_HINT) => (keyboard ? SHORTCUT_HINT[key] : undefined);
+  const hint = (key: ShortcutAction) => hints[key];
   const back: ActionItem = { id: "restore", label: "Back to queue", icon: "Undo2", onSelect: () => actions.restore(agentId) };
   const later: ActionItem = { id: "later", label: "Later", icon: "Clock", hint: hint("later"), onSelect: () => actions.later(agentId) };
   const sleep: ActionItem = { id: "sleep", label: "Sleep", icon: "Moon", hint: hint("sleep"), onSelect: () => actions.remove(agentId) };

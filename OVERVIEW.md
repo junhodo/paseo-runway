@@ -16,6 +16,7 @@ Runway becomes your sidebar the first time the plugin loads on a device (once; s
 - On desktop:
   - **Option+Shift+Tab** opens the top session; pressed again, it sends that session to the back and opens the next one.
   - **Option+Shift+L** marks the open session Later, and **Option+Shift+S** puts it to sleep. Either one opens the next session.
+  - All three keys can be changed or turned off in the display menu → **Shortcuts**.
 - On phones (Paseo 0.21+), pills above the composer do the same: **Top** opens the session on top of the queue (or says you are already there), **Later** and **Sleep** move this session and open the next one.
 
 ## Session bar

@@ -28,7 +28,8 @@ import {
   workspacePasses,
   type VisibleQueue,
 } from "./queue-hooks";
-import { useQueueShortcut } from "./queue-keyboard";
+import { shortcutHints, useQueueShortcut } from "./queue-keyboard";
+import { DEFAULT_SHORTCUTS } from "../shared/shortcuts";
 import { setActiveSession } from "./active-session";
 import { QueueRow, type OpenSession } from "./queue-row";
 import { WorkspaceRow } from "./workspace-row";
@@ -109,7 +110,7 @@ export function QueueSidebar(props: PluginSidebarViewProps) {
         />
         <View style={styles.spacer} />
         <View style={styles.filterSlot}>
-          <FilterMenuButton colors={colors} values={values} projects={projects} labels={labels} onChange={save} />
+          <FilterMenuButton colors={colors} values={values} projects={projects} labels={labels} keyboard={props.layout.platform === "web"} onChange={save} />
         </View>
       </View>
 
@@ -155,7 +156,9 @@ function QueueTab({ visible, values, save, now, labels, theme, layout, active, n
   const colors = theme.colors;
   const actions = useQueueActions();
   const keyboard = layout.platform === "web";
-  useQueueShortcut({ enabled: keyboard && (values?.queueView ?? QUEUE_VIEW.queue) === QUEUE_VIEW.queue, visible, actions, active, navigation });
+  const bindings = values?.shortcuts ?? DEFAULT_SHORTCUTS;
+  useQueueShortcut({ enabled: keyboard && (values?.queueView ?? QUEUE_VIEW.queue) === QUEUE_VIEW.queue, bindings, visible, actions, active, navigation });
+  const hints = useMemo(() => shortcutHints(bindings, keyboard), [bindings, keyboard]);
   const open = useMemo<OpenSession>(
     () => ({
       kind: "byRef",
@@ -177,7 +180,7 @@ function QueueTab({ visible, values, save, now, labels, theme, layout, active, n
       actions={actions}
       open={open}
       active={active.agent?.id === item.agentId}
-      keyboard={keyboard}
+      hints={hints}
     />
   );
   const options = [

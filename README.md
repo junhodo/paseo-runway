@@ -11,6 +11,7 @@ Every agent session in [Paseo](https://paseo.sh), lined up in one sidebar. Finis
 - **Option+Shift+Tab** opens the top session. Press it again to send that session to the back and open the next one.
 - **Later** (Option+Shift+L) pins a session at the bottom of the queue with a purple tag, for things you must come back to.
 - **Sleep** (Option+Shift+S) takes a session out of the queue until it runs again or you wake it.
+- **Change the keys** in the display menu → **Shortcuts**: click a shortcut and press the new keys. Esc cancels, Backspace turns it off.
 - One ⋮ button per row holds every move, so the list stays clean.
 - **Session bar** above the composer, folded to one line: status, the session's goal and what it is doing now, linked Linear and GitHub issues, Slack threads, and your last message. Paseo 0.21+; older apps get a pill that opens the same details.
 - **On phones**, Top / Later / Sleep pills above the composer move the session and open the top of the queue.

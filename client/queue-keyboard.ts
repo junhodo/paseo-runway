@@ -1,49 +1,50 @@
 import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { useEffect, useRef, useState } from "react";
 import type { QueueItem } from "../shared/contracts";
+import { SHORTCUT_ACTION, actionFor, formatCombo, type KeyEventLike as ComboEvent, type ShortcutAction, type ShortcutBindings } from "../shared/shortcuts";
 import type { QueueActions, VisibleQueue } from "./queue-hooks";
 
 /** A session just sent back counts as behind the others until the server's new order arrives. */
 const PENDING_BACK_MS = 3000;
 
-interface KeyEventLike {
-  key: string;
-  /** Physical key ("KeyL"). Option changes `key` on macOS ("Ò"), so letters match on `code`. */
-  code?: string;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
+export interface KeyEventLike extends ComboEvent {
   preventDefault(): void;
   stopPropagation(): void;
 }
 
-interface KeyTarget {
+export interface KeyTarget {
   addEventListener?(type: "keydown", listener: (event: KeyEventLike) => void, capture: boolean): void;
   removeEventListener?(type: "keydown", listener: (event: KeyEventLike) => void, capture: boolean): void;
 }
 
-const SHORTCUT = { next: "next", later: "later", sleep: "sleep" } as const;
-type Shortcut = (typeof SHORTCUT)[keyof typeof SHORTCUT];
+const SHORTCUT = SHORTCUT_ACTION;
 
-/** Shortcut labels shown next to menu items. */
-export const SHORTCUT_HINT = { next: "⌥⇧Tab", later: "⌥⇧L", sleep: "⌥⇧S" } as const;
+/** True while the settings menu waits for a new combo: the queue shortcuts stay quiet. */
+let recording = false;
+export function setRecordingShortcut(on: boolean): void {
+  recording = on;
+}
 
-/**
- * Option(Alt)+Shift+Tab / L / S, anywhere, including text fields. Paseo's only Option+Shift
- * binding is W, so these are free.
- */
-function queueShortcut(event: KeyEventLike): Shortcut | null {
-  if (!event.shiftKey || !event.altKey || event.ctrlKey || event.metaKey) return null;
-  if (event.key === "Tab") return SHORTCUT.next;
-  const letter = event.code?.startsWith("Key") ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
-  if (letter === "l") return SHORTCUT.later;
-  if (letter === "s") return SHORTCUT.sleep;
-  return null;
+/** Menu hints for the current bindings, or nothing on devices without a keyboard. */
+export function shortcutHints(bindings: ShortcutBindings | undefined, keyboard: boolean): Partial<Record<ShortcutAction, string>> {
+  if (!keyboard || !bindings) return {};
+  const mac = isMac();
+  const hints: Partial<Record<ShortcutAction, string>> = {};
+  for (const action of Object.values(SHORTCUT_ACTION)) {
+    const combo = bindings[action];
+    if (combo) hints[action] = formatCombo(combo, mac);
+  }
+  return hints;
+}
+
+export function isMac(): boolean {
+  const nav = (globalThis as { navigator?: { platform?: string; userAgent?: string } }).navigator;
+  return /Mac|iPhone|iPad/.test(nav?.platform || nav?.userAgent || "");
 }
 
 interface Options {
   enabled: boolean;
+  bindings: ShortcutBindings;
   visible: VisibleQueue;
   actions: QueueActions;
   active: PluginSidebarViewProps["active"];
@@ -51,16 +52,16 @@ interface Options {
 }
 
 /**
- * Option+Shift+Tab in the queue:
+ * The "next" shortcut (default Option+Shift+Tab) in the queue:
  *   - the top session is not open → open it;
  *   - the top session is open → send it to the back and open the next one.
- * Option+Shift+L (Later) and Option+Shift+S (Sleep) move the open session, or the top one when
+ * Later (default Option+Shift+L) and Sleep (default Option+Shift+S) move the open session, or the top one when
  * the open session is not listed; when it was open, the next session opens.
  * Web and desktop only: phones have no keyboard events to listen to.
  */
-export function useQueueShortcut({ enabled, visible, actions, active, navigation }: Options): void {
-  const latest = useRef({ visible, actions, active, navigation });
-  latest.current = { visible, actions, active, navigation };
+export function useQueueShortcut({ enabled, bindings, visible, actions, active, navigation }: Options): void {
+  const latest = useRef({ bindings, visible, actions, active, navigation });
+  latest.current = { bindings, visible, actions, active, navigation };
   const pendingBack = useRef(new Map<string, number>());
   // An agent can be opened only once its workspace is loaded: open the workspace, then the agent.
   const [waitingFor, setWaitingFor] = useState<string | null>(null);
@@ -91,7 +92,8 @@ export function useQueueShortcut({ enabled, visible, actions, active, navigation
     };
 
     const onKeyDown = (event: KeyEventLike) => {
-      const shortcut = queueShortcut(event);
+      if (recording) return;
+      const shortcut = actionFor(event, latest.current.bindings);
       if (!shortcut) return;
       event.preventDefault();
       event.stopPropagation();

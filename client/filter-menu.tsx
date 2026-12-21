@@ -1,9 +1,21 @@
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dimensions, Modal, Pressable, ScrollView, StyleSheet, Text, View, type PressableStateCallbackType } from "react-native";
 import { GROUP_MODE, TITLE_SOURCE, WORKSPACE_SORT, type ShowItemKey, type ShowItems, type WorkspaceLabel } from "../shared/contracts";
 import { UNLABELLED, cycleLabel, isFilterActive, labelMode, type LabelFilter } from "../shared/label-filter";
+import {
+  DEFAULT_SHORTCUTS,
+  SHORTCUT_ACTION,
+  SHORTCUT_LABELS,
+  comboOf,
+  formatCombo,
+  isUsableCombo,
+  rebind,
+  type ShortcutAction,
+  type ShortcutBindings,
+} from "../shared/shortcuts";
 import { labelColor, type ThemeColors } from "./common";
+import { isMac, setRecordingShortcut, type KeyEventLike, type KeyTarget } from "./queue-keyboard";
 import type { ProjectOption } from "./queue-hooks";
 
 const MENU_WIDTH = 230;
@@ -21,6 +33,7 @@ export interface FilterValues {
   showItems: ShowItems;
   showBackground: boolean;
   summarizeTasks: boolean;
+  shortcuts: ShortcutBindings;
 }
 
 type GroupMode = (typeof GROUP_MODE)[keyof typeof GROUP_MODE];
@@ -53,6 +66,8 @@ interface FilterMenuButtonProps {
   values: FilterValues | null;
   projects: readonly ProjectOption[];
   labels: readonly WorkspaceLabel[];
+  /** The device has a keyboard: show the Shortcuts submenu. */
+  keyboard?: boolean;
   onChange(patch: Partial<FilterValues>): void;
 }
 
@@ -63,7 +78,7 @@ export interface Anchor {
   height: number;
 }
 
-type Submenu = "grouping" | "sort" | "title" | "show" | "projects" | "labels" | null;
+type Submenu = "grouping" | "sort" | "title" | "show" | "projects" | "labels" | "shortcuts" | null;
 const SUBMENU_TITLES: Readonly<Record<NonNullable<Submenu>, string>> = {
   grouping: "Grouping",
   sort: "Sort",
@@ -71,10 +86,11 @@ const SUBMENU_TITLES: Readonly<Record<NonNullable<Submenu>, string>> = {
   show: "Show",
   projects: "Projects",
   labels: "Labels",
+  shortcuts: "Shortcuts",
 };
 
 /** The sliders icon and its dropdown, shaped like Paseo's own workspace display menu. */
-export function FilterMenuButton({ colors, values, projects, labels, onChange }: FilterMenuButtonProps) {
+export function FilterMenuButton({ colors, values, projects, labels, keyboard, onChange }: FilterMenuButtonProps) {
   const ref = useRef<View>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const active = !!values && (isFilterActive(values.labelFilter) || values.projectFilter.length > 0);
@@ -97,7 +113,7 @@ export function FilterMenuButton({ colors, values, projects, labels, onChange }:
       <Modal transparent visible={!!anchor && !!values} animationType="none" onRequestClose={close}>
         <Pressable accessibilityLabel="Close filter" style={StyleSheet.absoluteFill} onPress={close} />
         {anchor && values ? (
-          <MenuPanel anchor={anchor} colors={colors} values={values} projects={projects} labels={labels} onChange={onChange} />
+          <MenuPanel anchor={anchor} colors={colors} values={values} projects={projects} labels={labels} keyboard={keyboard} onChange={onChange} />
         ) : null}
       </Modal>
     </>
@@ -114,12 +130,14 @@ interface MenuPanelProps {
   values: FilterValues;
   projects: readonly ProjectOption[];
   labels: readonly WorkspaceLabel[];
+  keyboard?: boolean;
   onChange(patch: Partial<FilterValues>): void;
 }
 
-function MenuPanel({ anchor, colors, values, projects, labels, onChange }: MenuPanelProps) {
+function MenuPanel({ anchor, colors, values, projects, labels, keyboard, onChange }: MenuPanelProps) {
   const [submenu, setSubmenu] = useState<Submenu>(null);
   const [rowTops, setRowTops] = useState<Record<string, number>>({});
+  const [subHeight, setSubHeight] = useState(0);
   const window = Dimensions.get("window");
   const left = Math.max(EDGE, Math.min(anchor.x + anchor.width - MENU_WIDTH, window.width - MENU_WIDTH - EDGE));
   const top = anchor.y + anchor.height + GAP;
@@ -160,6 +178,8 @@ function MenuPanel({ anchor, colors, values, projects, labels, onChange }: MenuP
       <ProjectList colors={colors} projects={projects} selected={projectFilter} onChange={(projectFilter) => onChange({ projectFilter })} />
     ) : submenu === "labels" ? (
       <LabelList colors={colors} labels={labels} filter={labelFilter} onChange={(labelFilter) => onChange({ labelFilter })} />
+    ) : submenu === "shortcuts" ? (
+      <ShortcutList colors={colors} bindings={values.shortcuts} onChange={(shortcuts) => onChange({ shortcuts })} />
     ) : null;
 
   if (submenu && !flyout) {
@@ -181,7 +201,8 @@ function MenuPanel({ anchor, colors, values, projects, labels, onChange }: MenuP
         submenu
         open={submenu === id}
         onHover={() => flyout && setSubmenu(id)}
-        onPress={() => setSubmenu(submenu === id ? null : id)}
+        // With a flyout, hovering already opened it; a click must not close it again.
+        onPress={() => setSubmenu(flyout ? id : submenu === id ? null : id)}
       />
     </View>
   );
@@ -189,7 +210,8 @@ function MenuPanel({ anchor, colors, values, projects, labels, onChange }: MenuP
     <MenuRow colors={colors} label={label} checked={checked} onHover={() => setSubmenu(null)} onPress={onPress} />
   );
 
-  const subTop = top + (rowTops[submenu ?? ""] ?? 0) - styles.panel.paddingVertical;
+  // Line up with the row, but move up when the flyout would run past the bottom of the window.
+  const subTop = Math.max(EDGE, Math.min(top + (rowTops[submenu ?? ""] ?? 0) - styles.panel.paddingVertical, window.height - subHeight - EDGE));
   return (
     <>
       <View style={[panelStyle, { left, top, width: MENU_WIDTH }]}>
@@ -204,6 +226,12 @@ function MenuPanel({ anchor, colors, values, projects, labels, onChange }: MenuP
         {toggle("Show background", values.showBackground, () => onChange({ showBackground: !values.showBackground }))}
         {toggle("Show sub-agents in queue", values.showSubAgents, () => onChange({ showSubAgents: !values.showSubAgents }))}
         {toggle("Summarize tasks with Claude", values.summarizeTasks, () => onChange({ summarizeTasks: !values.summarizeTasks }))}
+        {keyboard ? (
+          <>
+            <Divider colors={colors} />
+            {opener("shortcuts")}
+          </>
+        ) : null}
         {anyFilter ? (
           <>
             <Divider colors={colors} />
@@ -221,8 +249,9 @@ function MenuPanel({ anchor, colors, values, projects, labels, onChange }: MenuP
         <View
           style={[
             panelStyle,
-            { left: left + MENU_WIDTH + GAP, top: subTop, width: SUBMENU_WIDTH, maxHeight: window.height - subTop - EDGE },
+            { left: left + MENU_WIDTH + GAP, top: subTop, width: SUBMENU_WIDTH, maxHeight: window.height - 2 * EDGE },
           ]}
+          onLayout={(event) => setSubHeight(event.nativeEvent.layout.height)}
         >
           <ScrollView>{submenuBody}</ScrollView>
         </View>
@@ -364,6 +393,91 @@ function LabelList({ colors, labels, filter, onChange }: LabelListProps) {
       })}
       <Divider colors={colors} />
       <Text style={[styles.hint, { color: colors.foregroundMuted }]}>Click: show only → hide → off</Text>
+    </>
+  );
+}
+
+interface ShortcutListProps {
+  colors: ThemeColors;
+  bindings: ShortcutBindings;
+  onChange(next: ShortcutBindings): void;
+}
+
+/** Click a shortcut, then press the new keys. Esc cancels; Backspace or Delete turns it off. */
+function ShortcutList({ colors, bindings, onChange }: ShortcutListProps) {
+  const [recordingFor, setRecordingFor] = useState<ShortcutAction | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const latest = useRef({ bindings, onChange });
+  latest.current = { bindings, onChange };
+  const mac = isMac();
+
+  useEffect(() => {
+    const target = globalThis as unknown as KeyTarget;
+    if (!recordingFor || !target.addEventListener || !target.removeEventListener) return;
+    setRecordingShortcut(true);
+    const onKeyDown = (event: KeyEventLike) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const bare = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
+      if (bare && event.key === "Escape") {
+        setRecordingFor(null);
+        return;
+      }
+      if (bare && (event.key === "Backspace" || event.key === "Delete")) {
+        latest.current.onChange(rebind(latest.current.bindings, recordingFor, null));
+        setRecordingFor(null);
+        return;
+      }
+      const combo = comboOf(event);
+      if (!combo) return;
+      if (!isUsableCombo(combo)) {
+        setProblem(`${formatCombo(combo, mac)} types text. Add ${mac ? "⌃, ⌥, or ⌘" : "Ctrl or Alt"}.`);
+        return;
+      }
+      latest.current.onChange(rebind(latest.current.bindings, recordingFor, combo));
+      setRecordingFor(null);
+    };
+    target.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      target.removeEventListener?.("keydown", onKeyDown, true);
+      setRecordingShortcut(false);
+    };
+  }, [recordingFor, mac]);
+
+  const isDefault = Object.values(SHORTCUT_ACTION).every((action) => bindings[action] === DEFAULT_SHORTCUTS[action]);
+  return (
+    <>
+      {Object.values(SHORTCUT_ACTION).map((action) => {
+        const combo = bindings[action];
+        const recording = recordingFor === action;
+        return (
+          <MenuRow
+            key={action}
+            colors={colors}
+            label={SHORTCUT_LABELS[action]}
+            value={recording ? "Press keys…" : combo ? formatCombo(combo, mac) : "Off"}
+            open={recording}
+            onPress={() => {
+              setProblem(null);
+              setRecordingFor(recording ? null : action);
+            }}
+          />
+        );
+      })}
+      <Divider colors={colors} />
+      <MenuRow
+        colors={colors}
+        label="Reset to defaults"
+        muted={isDefault}
+        onPress={() => {
+          setProblem(null);
+          setRecordingFor(null);
+          onChange({ ...DEFAULT_SHORTCUTS });
+        }}
+      />
+      <Text style={[styles.hint, { color: problem ? colors.statusDanger : colors.foregroundMuted }]}>
+        {problem ?? (recordingFor ? "Esc: cancel · Backspace: turn off" : "Click a shortcut, then press new keys")}
+      </Text>
     </>
   );
 }
