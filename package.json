@@ -1,6 +1,6 @@
 {
   "name": "paseo-runway",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Paseo plugin: a sidebar queue of agent sessions to work through, a session bar above the composer, and workspaces with display options and label filters",
   "license": "MIT",
   "type": "module",

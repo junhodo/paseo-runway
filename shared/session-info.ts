@@ -49,9 +49,69 @@ function newestFirst(found: Map<string, Found>): SessionLink[] {
     .map((item) => item.link);
 }
 
-/** Issues (Linear, GitHub) and chat threads (Slack, Discord) mentioned anywhere, newest first. */
+/** A message that names this many issues or more is a list (search results, a backlog), not work on each. */
+const LIST_MIN_ISSUES = 4;
+/** Separate non-list answers that must mention an issue before it counts as worked on. */
+const ASSISTANT_MENTIONS_TO_COUNT = 2;
+
+interface Mention {
+  key: string;
+  link: SessionLink;
+  at: number;
+}
+
+/** What the conversation shows about one issue. */
+interface Evidence {
+  link: SessionLink;
+  /** You named it. */
+  byUser: boolean;
+  /** A "SEA-291은 … 작업입니다" line names it. */
+  taskLine: boolean;
+  /** Assistant messages (not lists) that mention it. */
+  assistantMessages: number;
+  /** An answer (not a list) pasted its GitHub URL: sessions do that for PRs and issues they open or update. */
+  githubLinked: boolean;
+  /** The newest mention that counts as evidence. */
+  lastAt: number;
+}
+
+function issueMentions(text: string, start: number, linearTeams: ReadonlyMap<string, string>): Mention[] {
+  const out: Mention[] = [];
+  for (const match of text.matchAll(LINEAR_URL)) {
+    const [, workspace, id] = match;
+    out.push({ key: id, link: { label: id, url: `https://linear.app/${workspace}/issue/${id}`, source: "Linear" }, at: start + (match.index ?? 0) });
+  }
+  for (const match of text.matchAll(GITHUB_URL)) {
+    const [url, owner, repo, kind, number] = match;
+    out.push({ key: `${owner}/${repo}#${number}`, link: { label: `${repo}#${number}`, url, source: kind === "pull" ? "GitHub PR" : "GitHub" }, at: start + (match.index ?? 0) });
+  }
+  for (const match of text.matchAll(ISSUE_ID)) {
+    const [id, prefix] = match;
+    const workspace = linearTeams.get(prefix);
+    if (!workspace) continue;
+    out.push({ key: id, link: { label: id, url: `https://linear.app/${workspace}/issue/${id}`, source: "Linear" }, at: start + (match.index ?? 0) });
+  }
+  return out;
+}
+
+/** Issue keys named at the start of a "… 작업입니다" line. */
+function taskLineKeys(text: string): Set<string> {
+  const keys = new Set<string>();
+  for (const match of text.matchAll(TASK_SENTENCE)) {
+    for (const id of match[0].matchAll(ISSUE_ID)) keys.add(id[0]);
+  }
+  return keys;
+}
+
+/**
+ * Issues the session actually works on (Linear, GitHub), newest first, and chat threads (Slack,
+ * Discord) mentioned anywhere, newest first.
+ *
+ * An issue counts when you named it, when a "… 작업입니다" line names it, when an answer pastes its
+ * GitHub URL (PRs and issues the session opens), or when at least two separate answers mention it. Messages that list four or more issues (search results, a backlog
+ * dump) are not evidence. Order follows the newest mention that counts.
+ */
 export function findLinks(messages: readonly ConversationMessage[]): { issues: SessionLink[]; threads: SessionLink[] } {
-  const issues = new Map<string, Found>();
   const threads = new Map<string, Found>();
   /** Linear workspace slug per issue prefix, so bare ids can link. */
   const linearTeams = new Map<string, string>();
@@ -59,20 +119,11 @@ export function findLinks(messages: readonly ConversationMessage[]): { issues: S
   const positioned = messages.map((message) => {
     const start = offset;
     offset += message.text.length + 1;
-    return { text: message.text, start };
+    return { ...message, start };
   });
 
   for (const { text, start } of positioned) {
-    for (const match of text.matchAll(LINEAR_URL)) {
-      const [, workspace, id] = match;
-      linearTeams.set(id.split("-")[0], workspace);
-      addFound(issues, id, { label: id, url: `https://linear.app/${workspace}/issue/${id}`, source: "Linear" }, start + (match.index ?? 0));
-    }
-    for (const match of text.matchAll(GITHUB_URL)) {
-      const [url, owner, repo, kind, number] = match;
-      const label = `${repo}#${number}`;
-      addFound(issues, `${owner}/${repo}#${number}`, { label, url, source: kind === "pull" ? "GitHub PR" : "GitHub" }, start + (match.index ?? 0));
-    }
+    for (const match of text.matchAll(LINEAR_URL)) linearTeams.set(match[2].split("-")[0], match[1]);
     for (const match of text.matchAll(SLACK_URL)) {
       const [url, channel, ts] = match;
       addFound(threads, `${channel}/${ts}`, { label: `Slack · ${channel}`, url, source: "Slack" }, start + (match.index ?? 0));
@@ -82,16 +133,41 @@ export function findLinks(messages: readonly ConversationMessage[]): { issues: S
     }
   }
 
-  for (const { text, start } of positioned) {
-    for (const match of text.matchAll(ISSUE_ID)) {
-      const [id, prefix] = match;
-      const workspace = linearTeams.get(prefix);
-      if (!workspace) continue;
-      addFound(issues, id, { label: id, url: `https://linear.app/${workspace}/issue/${id}`, source: "Linear" }, start + (match.index ?? 0));
+  const evidence = new Map<string, Evidence>();
+  for (const { role, text, start } of positioned) {
+    const mentions = issueMentions(text, start, linearTeams);
+    if (!mentions.length) continue;
+    const distinct = new Set(mentions.map((mention) => mention.key));
+    const isList = distinct.size >= LIST_MIN_ISSUES;
+    const taskKeys = role === "assistant" ? taskLineKeys(text) : new Set<string>();
+    const counted = new Set<string>();
+    for (const mention of mentions) {
+      const strong = role === "user" || taskKeys.has(mention.key) || !isList;
+      if (!strong) continue;
+      const item = evidence.get(mention.key) ?? { link: mention.link, byUser: false, taskLine: false, assistantMessages: 0, githubLinked: false, lastAt: -1 };
+      if (role === "user") item.byUser = true;
+      if (taskKeys.has(mention.key)) item.taskLine = true;
+      if (role === "assistant" && !isList && mention.link.source.startsWith("GitHub")) item.githubLinked = true;
+      if (role === "assistant" && !isList && !counted.has(mention.key)) {
+        item.assistantMessages += 1;
+        counted.add(mention.key);
+      }
+      if (mention.at > item.lastAt) {
+        item.lastAt = mention.at;
+        // Prefer the full Linear URL once one appears.
+        if (mention.link.source !== "Linear" || item.link.source !== "Linear" || mention.link.url.length >= item.link.url.length) item.link = mention.link;
+      }
+      evidence.set(mention.key, item);
     }
   }
 
-  return { issues: newestFirst(issues), threads: newestFirst(threads) };
+  const issues = [...evidence.values()]
+    .filter((item) => item.byUser || item.taskLine || item.githubLinked || item.assistantMessages >= ASSISTANT_MENTIONS_TO_COUNT)
+    .sort((a, b) => b.lastAt - a.lastAt)
+    .slice(0, MAX_LINKS)
+    .map((item) => item.link);
+
+  return { issues, threads: newestFirst(threads) };
 }
 
 /**

@@ -8,12 +8,12 @@ Every agent session in [Paseo](https://paseo.sh), lined up in one sidebar. Finis
 <p align="center">A mockup with made-up projects, drawn to match Paseo's dark theme.</p>
 
 - **Queue.** A session that finishes a turn goes to the top. When you reply and it starts running, it moves to the back with a spinner. A session waiting on your answer or permission jumps to the top with a question mark.
-- **Option+Shift+Tab** opens the top session. Press it again to send that session to the back and open the next one.
-- **Later** (Option+Shift+L) pins a session at the bottom of the queue with a purple tag, for things you must come back to.
+- **Option+Shift+Tab** sends the session you are looking at to the back of the queue and opens the top one. When the open session is not in the queue, it just opens the top one.
+- **Later** (Option+Shift+L) pins a session at the bottom of the queue with a purple tag, for things you must come back to. Later asks when to come back: 1, 3, or 7 days, or type minutes (`30m`), hours (`2h`), days (`5`), weeks (`2w`), or a date (`12/30`) and press Enter. Press Option+Shift+L twice for no date. Minutes and hours count from now; days and dates come back at 9:00 on that day. The session returns to the top of the queue by itself, and the tag counts down (`Later · 25m`, `Later · 3d`).
 - **Sleep** (Option+Shift+S) takes a session out of the queue until it runs again or you wake it.
 - **Change the keys** in the display menu → **Shortcuts**: click a shortcut and press the new keys. Esc cancels, Backspace turns it off.
 - One ⋮ button per row holds every move, so the list stays clean.
-- **Session bar** above the composer, folded to one line: status, the session's goal and what it is doing now, linked Linear and GitHub issues, Slack threads, and your last message. Paseo 0.21+; older apps get a pill that opens the same details.
+- **Session bar** above the composer, folded to one line: status, the session's goal and what it is doing now, linked Linear and GitHub issues, Slack threads, and your last message. Each Linear issue shows its status icon in the team's color; click the icon for **Mark as done** (needs a Linear API key in `LINEAR_API_KEY` or `~/linear.env` on the daemon machine). Paseo 0.21+; older apps get a pill that opens the same details.
 - **On phones**, Top / Later / Sleep pills above the composer move the session and open the top of the queue.
 - **⌘K search** finds sessions by their goal, what they are doing now, linked issues and threads, and your last message, not only by title.
 - **Workspaces.** Your workspaces, grouped by project or status, with fold, add, rename, and archive.

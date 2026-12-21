@@ -9,6 +9,7 @@ test("finds Linear issues by link, then bare ids with a known prefix, newest fir
   const { issues } = findLinks([
     user("Look at https://linear.app/acme/issue/ABC-12/fix-login please"),
     assistant("ABC-40 is related. UTF-8 and GPT-5 are not issues."),
+    assistant("Fixed ABC-40 too."),
   ]);
   assert.deepEqual(
     issues.map((link) => [link.label, link.url]),
@@ -17,6 +18,43 @@ test("finds Linear issues by link, then bare ids with a known prefix, newest fir
       ["ABC-12", "https://linear.app/acme/issue/ABC-12"],
     ],
   );
+});
+
+test("an issue the assistant mentions only once is not counted as worked on", () => {
+  const { issues } = findLinks([
+    user("Fix https://linear.app/acme/issue/ABC-12"),
+    assistant("Done. ABC-40 looks related, but I left it."),
+  ]);
+  assert.deepEqual(issues.map((link) => link.label), ["ABC-12"]);
+});
+
+test("lists of four or more issues are not evidence", () => {
+  const list = ["ABC-1", "ABC-2", "ABC-3", "ABC-4", "ABC-5"].map((id) => `- https://linear.app/acme/issue/${id}`).join("\n");
+  const { issues } = findLinks([
+    user("Work on https://linear.app/acme/issue/ABC-9"),
+    assistant(`Open issues:\n${list}`),
+    assistant(`Same list again:\n${list}`),
+    assistant("Working on ABC-9 now."),
+  ]);
+  assert.deepEqual(issues.map((link) => link.label), ["ABC-9"]);
+});
+
+test("a '… 작업입니다' line counts even inside a list, and the newest counted mention sorts first", () => {
+  const { issues } = findLinks([
+    user("https://linear.app/acme/issue/ABC-1 하고 https://linear.app/acme/issue/ABC-2 봐줘"),
+    assistant("ABC-1 끝났습니다."),
+    assistant("- [ABC-3](https://linear.app/acme/issue/ABC-3)은 새 카드 작업입니다.\n- ABC-4\n- ABC-5\n- ABC-6"),
+    assistant("ABC-1 PR 올렸습니다."),
+  ]);
+  assert.deepEqual(issues.map((link) => link.label), ["ABC-1", "ABC-3", "ABC-2"]);
+});
+
+test("a GitHub link the assistant pastes once counts; a Linear id it mentions once does not", () => {
+  const { issues } = findLinks([
+    user("Ship it. Context: https://linear.app/acme/issue/ABC-1"),
+    assistant("Opened https://github.com/acme/web/pull/7. ABC-2 might be related."),
+  ]);
+  assert.deepEqual(issues.map((link) => link.label), ["web#7", "ABC-1"]);
 });
 
 test("bare ids without a Linear link are ignored", () => {

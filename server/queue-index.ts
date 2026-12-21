@@ -251,12 +251,12 @@ export class QueueIndex {
       let next: QueueEntry | null = null;
       if (now.waiting && !was.waiting) {
         // It asked you something: to the top, even from Sleep or Later.
-        next = { ...entry, state: QUEUE_STATE.queue, waiting: true, running: false, later: false, order: this.topOrder(), movedAt: at };
+        next = { ...entry, state: QUEUE_STATE.queue, waiting: true, running: false, later: false, laterUntil: null, order: this.topOrder(), movedAt: at };
       } else if (!now.waiting && now.busy && (was.waiting || !was.busy)) {
         // Started, or answered and carrying on: to the back. Only its own turn brings it back from Sleep or Later.
         const state = fact.ownTurn ? QUEUE_STATE.queue : entry.state;
         const later = fact.ownTurn ? false : entry.later;
-        next = { ...entry, state, later, waiting: false, running: true, order: this.backOrder(), movedAt: at };
+        next = { ...entry, state, later, laterUntil: later ? entry.laterUntil : null, waiting: false, running: true, order: this.backOrder(), movedAt: at };
       } else if (!now.waiting && !now.busy && (was.busy || was.waiting)) {
         // Finished, including the last of its workers: to the top (a Later session stays pinned at the bottom).
         next = { ...entry, waiting: false, running: false, reason: fact.lastReason, finishedAt: at, order: this.topOrder(), movedAt: at };

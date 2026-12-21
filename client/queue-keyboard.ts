@@ -45,6 +45,8 @@ export function isMac(): boolean {
 interface Options {
   enabled: boolean;
   bindings: ShortcutBindings;
+  /** Later asks when to come back; `then` runs after a choice (it opens the next session). */
+  askLater(agentId: string, then: () => void): void;
   visible: VisibleQueue;
   actions: QueueActions;
   active: PluginSidebarViewProps["active"];
@@ -53,15 +55,15 @@ interface Options {
 
 /**
  * The "next" shortcut (default Option+Shift+Tab) in the queue:
- *   - the top session is not open → open it;
- *   - the top session is open → send it to the back and open the next one.
+ *   - the open session is in the queue (top or not) → send it to the back and open the top one;
+ *   - otherwise → open the top session.
  * Later (default Option+Shift+L) and Sleep (default Option+Shift+S) move the open session, or the top one when
  * the open session is not listed; when it was open, the next session opens.
  * Web and desktop only: phones have no keyboard events to listen to.
  */
-export function useQueueShortcut({ enabled, bindings, visible, actions, active, navigation }: Options): void {
-  const latest = useRef({ bindings, visible, actions, active, navigation });
-  latest.current = { bindings, visible, actions, active, navigation };
+export function useQueueShortcut({ enabled, bindings, askLater, visible, actions, active, navigation }: Options): void {
+  const latest = useRef({ bindings, askLater, visible, actions, active, navigation });
+  latest.current = { bindings, askLater, visible, actions, active, navigation };
   const pendingBack = useRef(new Map<string, number>());
   // An agent can be opened only once its workspace is loaded: open the workspace, then the agent.
   const [waitingFor, setWaitingFor] = useState<string | null>(null);
@@ -109,23 +111,32 @@ export function useQueueShortcut({ enabled, bindings, visible, actions, active, 
         const opened = openId ? [...current.queue, ...current.removed].find((item) => item.agentId === openId) : undefined;
         const target = opened ?? top;
         if (!target) return;
-        if (shortcut === SHORTCUT.later) act.later(target.agentId);
-        else act.remove(target.agentId);
-        pending.set(target.agentId, time);
-        if (target.agentId !== openId) return;
-        const next = queue.find((item) => item.agentId !== target.agentId && !pending.has(item.agentId));
-        if (next) open(next);
+        const moveOn = () => {
+          pending.set(target.agentId, Date.now());
+          if (target.agentId !== openId) return;
+          const next = queue.find((item) => item.agentId !== target.agentId && !pending.has(item.agentId));
+          if (next) open(next);
+        };
+        if (shortcut === SHORTCUT.later) {
+          latest.current.askLater(target.agentId, moveOn);
+          return;
+        }
+        act.remove(target.agentId);
+        moveOn();
         return;
       }
 
-      if (!top) return;
-      if (now.agent?.id !== top.agentId) {
-        open(top);
+      // The open session, when it is in the queue at any position, goes to the back first;
+      // then the top of what is left opens.
+      const viewing = now.agent?.id ? queue.find((item) => item.agentId === now.agent?.id) : undefined;
+      if (!viewing) {
+        if (top) open(top);
         return;
       }
-      act.sendBack(top.agentId);
-      pending.set(top.agentId, time);
-      open(queue[1] ?? top);
+      act.sendBack(viewing.agentId);
+      pending.set(viewing.agentId, time);
+      const next = queue.find((item) => item.agentId !== viewing.agentId && !pending.has(item.agentId));
+      if (next) open(next);
     };
 
     target.addEventListener("keydown", onKeyDown, true);

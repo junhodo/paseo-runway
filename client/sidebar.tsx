@@ -2,7 +2,7 @@ import type { PluginWorkspaceSnapshot, WorkspaceIndicator } from "@getpaseo/plug
 import type { PluginSidebarViewProps, ProjectRef, WorkspaceRef } from "@getpaseo/plugin/client";
 import { useSettings, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View, type PressableStateCallbackType } from "react-native";
 import {
   DEFAULT_SHOW_ITEMS,
@@ -29,6 +29,7 @@ import {
   type VisibleQueue,
 } from "./queue-hooks";
 import { shortcutHints, useQueueShortcut } from "./queue-keyboard";
+import { LaterPrompt } from "./later-prompt";
 import { DEFAULT_SHORTCUTS } from "../shared/shortcuts";
 import { setActiveSession } from "./active-session";
 import { QueueRow, type OpenSession } from "./queue-row";
@@ -157,7 +158,9 @@ function QueueTab({ visible, values, save, now, labels, theme, layout, active, n
   const actions = useQueueActions();
   const keyboard = layout.platform === "web";
   const bindings = values?.shortcuts ?? DEFAULT_SHORTCUTS;
-  useQueueShortcut({ enabled: keyboard && (values?.queueView ?? QUEUE_VIEW.queue) === QUEUE_VIEW.queue, bindings, visible, actions, active, navigation });
+  const [laterAsk, setLaterAsk] = useState<{ agentId: string; then: () => void } | null>(null);
+  const askLater = useCallback((agentId: string, then: () => void) => setLaterAsk({ agentId, then }), []);
+  useQueueShortcut({ enabled: keyboard && (values?.queueView ?? QUEUE_VIEW.queue) === QUEUE_VIEW.queue, bindings, askLater, visible, actions, active, navigation });
   const hints = useMemo(() => shortcutHints(bindings, keyboard), [bindings, keyboard]);
   const open = useMemo<OpenSession>(
     () => ({
@@ -219,6 +222,17 @@ function QueueTab({ visible, values, save, now, labels, theme, layout, active, n
         rows.map(row)
       )}
 
+      <LaterPrompt
+        colors={colors}
+        open={!!laterAsk}
+        laterCombo={bindings.later}
+        onClose={() => setLaterAsk(null)}
+        onPick={(until) => {
+          if (!laterAsk) return;
+          actions.later(laterAsk.agentId, until);
+          laterAsk.then();
+        }}
+      />
     </>
   );
 }

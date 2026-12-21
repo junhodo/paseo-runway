@@ -14,7 +14,7 @@ Runway becomes your sidebar the first time the plugin loads on a device (once; s
   - **Sleep** takes it out of the queue. A new turn wakes it; **Back to queue** returns it to the top.
 - Every session of the filtered workspaces shows in **In queue** or **Sleep**. Untouched sessions are placed automatically: running or unread ones in the queue, the rest under Sleep.
 - On desktop:
-  - **Option+Shift+Tab** opens the top session; pressed again, it sends that session to the back and opens the next one.
+  - **Option+Shift+Tab** sends the open session to the back of the queue and opens the top one (or just opens the top one when the open session is not queued).
   - **Option+Shift+L** marks the open session Later, and **Option+Shift+S** puts it to sleep. Either one opens the next session.
   - All three keys can be changed or turned off in the display menu → **Shortcuts**.
 - On phones (Paseo 0.21+), pills above the composer do the same: **Top** opens the session on top of the queue (or says you are already there), **Later** and **Sleep** move this session and open the next one.
@@ -24,7 +24,7 @@ Runway becomes your sidebar the first time the plugin loads on a device (once; s
 A bar as wide as the chat, right above the composer, shows the open session's facts. Folded, it is one line: status, the main issue, and the goal. Press it to unfold:
 
 - **Goal** and **Now**: what the session is for, and what it is doing right now. Turn on **Summarize tasks with Claude** in the Display menu to have Claude Haiku write both through the `claude` CLI on the daemon machine (sends the first request and the last 8 messages, clipped); they refresh as the session works. Off by default; then Now shows the session's own "… 작업입니다" line or the start of your first message.
-- **Issues**: Linear issues and GitHub pull requests or issues mentioned in the conversation. A bare id such as `ABC-12` links once a Linear link with the same prefix appears.
+- **Issues**: Linear issues and GitHub pull requests or issues mentioned in the conversation. A bare id such as `ABC-12` links once a Linear link with the same prefix appears. Linear issues show their workflow status as an icon in the team's color; clicking the icon shows Mark as done and Open in Linear.
 - **Threads**: Slack and Discord thread links.
 - **You said**: your last message.
 

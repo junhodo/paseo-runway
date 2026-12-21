@@ -114,15 +114,16 @@ export interface QueueActions {
   sendBack(agentId: string): void;
   remove(agentId: string): void;
   restore(agentId: string): void;
-  later(agentId: string): void;
+  /** With `until`, the session comes back to the top of the queue then. */
+  later(agentId: string, until?: Date | null): void;
 }
 
 export function useQueueActions(): QueueActions {
   const move = useRpc(queueMoveRpc);
   const toast = useToast();
   const run = useCallback(
-    (agentId: string, action: (typeof QUEUE_ACTION)[keyof typeof QUEUE_ACTION]) => {
-      move({ agentId, action })
+    (agentId: string, action: (typeof QUEUE_ACTION)[keyof typeof QUEUE_ACTION], until?: Date | null) => {
+      move({ agentId, action, laterUntil: until ? until.toISOString() : undefined })
         .then((result) => {
           if (!result.ok) toast.error("This session is no longer in the queue.");
         })
@@ -135,7 +136,7 @@ export function useQueueActions(): QueueActions {
       sendBack: (agentId) => run(agentId, QUEUE_ACTION.sendBack),
       remove: (agentId) => run(agentId, QUEUE_ACTION.remove),
       restore: (agentId) => run(agentId, QUEUE_ACTION.restore),
-      later: (agentId) => run(agentId, QUEUE_ACTION.later),
+      later: (agentId, until) => run(agentId, QUEUE_ACTION.later, until),
     }),
     [run],
   );

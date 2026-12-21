@@ -9,7 +9,7 @@
  *   - Running sessions always sit below finished ones.
  *   - A session waiting for your answer (a question or permission) sits above everything.
  *   - "Later" pins a session at the very bottom of the queue, with a Later tag, until you reply to it,
- *     it asks you something, or you move it.
+ *     it asks you something, or you move it. A Later with a date comes back to the top on that date.
  */
 /** Named after the plugin's first working title; kept so existing queues carry over. */
 export const QUEUE_METADATA_KEY = "homeQueue";
@@ -51,6 +51,8 @@ export interface QueueEntry {
   waiting: boolean;
   /** Pinned at the bottom of the queue: you must come back to it, just not now. */
   later: boolean;
+  /** When a Later session returns to the top of the queue on its own. Null: it stays until you move it. */
+  laterUntil: string | null;
 }
 
 /**
@@ -89,6 +91,7 @@ export function implicitEntry(agent: AgentStatusLike, now: Date = new Date()): Q
     running,
     waiting,
     later: false,
+    laterUntil: null,
   };
 }
 
@@ -112,6 +115,7 @@ export function readQueueEntry(metadata: JsonRecord | null | undefined): QueueEn
     running: value.running === true,
     waiting: value.waiting === true,
     later: value.later === true,
+    laterUntil: value.later === true && typeof value.laterUntil === "string" && Number.isFinite(Date.parse(value.laterUntil)) ? value.laterUntil : null,
   };
 }
 
@@ -130,7 +134,7 @@ export function backOrder(entries: Iterable<QueueEntry>, now: Date = new Date())
 
 export function finishedEntry(reason: QueueReason, order: number, now: Date = new Date()): QueueEntry {
   const at = now.toISOString();
-  return { state: QUEUE_STATE.queue, reason, finishedAt: at, order, movedAt: at, running: false, waiting: false, later: false };
+  return { state: QUEUE_STATE.queue, reason, finishedAt: at, order, movedAt: at, running: false, waiting: false, later: false, laterUntil: null };
 }
 
 /** You replied: the session goes to the back, marked running, even if it was asleep or put off. */
@@ -145,6 +149,7 @@ export function runningEntry(previous: QueueEntry | null, order: number, now: Da
     running: true,
     waiting: false,
     later: false,
+    laterUntil: null,
   };
 }
 
@@ -159,17 +164,23 @@ export function sentBackEntry(entry: QueueEntry, order: number, now: Date = new 
 }
 
 export function removedEntry(entry: QueueEntry, now: Date = new Date()): QueueEntry {
-  return { ...entry, state: QUEUE_STATE.removed, later: false, movedAt: now.toISOString() };
+  return { ...entry, state: QUEUE_STATE.removed, later: false, laterUntil: null, movedAt: now.toISOString() };
 }
 
-/** Pinned at the bottom of the queue, newest last. */
-export function laterEntry(entry: QueueEntry, order: number, now: Date = new Date()): QueueEntry {
-  return { ...entry, state: QUEUE_STATE.queue, later: true, order, movedAt: now.toISOString() };
+/** Pinned at the bottom of the queue, newest last. With `until`, it comes back to the top then. */
+export function laterEntry(entry: QueueEntry, order: number, now: Date = new Date(), until: Date | null = null): QueueEntry {
+  return { ...entry, state: QUEUE_STATE.queue, later: true, laterUntil: until ? until.toISOString() : null, order, movedAt: now.toISOString() };
+}
+
+/** A Later session whose date has come: it goes back to the queue. */
+export function isLaterDue(entry: QueueEntry, now: Date = new Date()): boolean {
+  if (entry.state !== QUEUE_STATE.queue || !entry.later || !entry.laterUntil) return false;
+  return Date.parse(entry.laterUntil) <= now.getTime();
 }
 
 /** Back from Sleep or Later: to the top, where you will see it. */
 export function restoredEntry(entry: QueueEntry, order: number, now: Date = new Date()): QueueEntry {
-  return { ...entry, state: QUEUE_STATE.queue, later: false, order, movedAt: now.toISOString() };
+  return { ...entry, state: QUEUE_STATE.queue, later: false, laterUntil: null, order, movedAt: now.toISOString() };
 }
 
 /** Every session shows in exactly one list: the queue or Sleep (stored as "removed"). */

@@ -3,12 +3,23 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { QUEUE_ACTION, listLabelsRpc, queueMoveRpc, queueWatch, sessionInfoRpc, sessionSearchWatch, type WorkspaceLabel } from "./shared/contracts";
-import { QUEUE_REASON, QUEUE_STATE, laterEntry, removedEntry, restoredEntry, sentBackEntry } from "./shared/queue";
+import {
+  QUEUE_ACTION,
+  linearMarkDoneRpc,
+  linearStatesRpc,
+  listLabelsRpc,
+  queueMoveRpc,
+  queueWatch,
+  sessionInfoRpc,
+  sessionSearchWatch,
+  type WorkspaceLabel,
+} from "./shared/contracts";
+import { QUEUE_REASON, QUEUE_STATE, isLaterDue, laterEntry, removedEntry, restoredEntry, sentBackEntry } from "./shared/queue";
 import { QueueIndex } from "./server/queue-index";
 import { SessionInfoReader } from "./server/session-info";
 import { SessionSearch } from "./server/session-search";
 import { TaskSummarizer } from "./server/task-summary";
+import { markLinearIssueDone, readLinearStates } from "./server/linear";
 
 const LOG_PREFIX = "[runway]";
 const PASEO_HOME = process.env.PASEO_HOME || join(homedir(), ".paseo");
@@ -47,8 +58,22 @@ export default function contribute(server: PluginServerContext) {
     paseo = api;
     if (first) void index.sync(api).catch((error) => index.logError("initial sync failed:", error));
   };
+  // A Later session whose date has come goes back to the top of the queue.
+  const bringBackDue = async (api: PaseoApi) => {
+    const now = new Date();
+    for (const item of index.snapshot().items) {
+      if (!isLaterDue(item.entry, now)) continue;
+      log("Later date reached, back to the queue:", item.agentId);
+      await run(`could not bring back ${item.agentId}:`, index.write(api, item, restoredEntry(item.entry, index.topOrder(), now)));
+    }
+  };
   const timer = setInterval(() => {
-    if (paseo) void index.sync(paseo).catch((error) => index.logError("resync failed:", error));
+    if (!paseo) return;
+    const api = paseo;
+    void index
+      .sync(api)
+      .then(() => bringBackDue(api))
+      .catch((error) => index.logError("resync failed:", error));
   }, RESYNC_INTERVAL_MS);
   const searchTimer = setInterval(() => {
     if (paseo) void search.crawl(paseo).catch((error) => log("search crawl failed:", error));
@@ -64,7 +89,7 @@ export default function contribute(server: PluginServerContext) {
       index.rename(agent.id, agent.title);
       const item = index.get(agent.id);
       if (item && (item.entry.state === QUEUE_STATE.removed || item.entry.later)) {
-        await run(`could not bring back ${agent.id}:`, index.write(context.paseo, item, { ...item.entry, state: QUEUE_STATE.queue, later: false }));
+        await run(`could not bring back ${agent.id}:`, index.write(context.paseo, item, { ...item.entry, state: QUEUE_STATE.queue, later: false, laterUntil: null }));
       }
       await run(`turn start ${agent.id}:`, index.update(context.paseo, agent.id, () => ({ ownTurn: true, waiting: false })));
     }),
@@ -123,7 +148,7 @@ export default function contribute(server: PluginServerContext) {
     else void index.sync(context.paseo).catch((error) => index.logError("sync for subscriber failed:", error));
   });
 
-  server.handle(queueMoveRpc, async ({ agentId, action }, context) => {
+  server.handle(queueMoveRpc, async ({ agentId, action, laterUntil }, context) => {
     remember(context.paseo);
     const item = index.get(agentId);
     if (!item) return { ok: false };
@@ -133,7 +158,7 @@ export default function contribute(server: PluginServerContext) {
         : action === QUEUE_ACTION.remove
           ? removedEntry(item.entry)
           : action === QUEUE_ACTION.later
-            ? laterEntry(item.entry, index.backOrder())
+            ? laterEntry(item.entry, index.backOrder(), new Date(), laterUntil ? new Date(laterUntil) : null)
             : restoredEntry(item.entry, index.topOrder());
     await index.write(context.paseo, item, next);
     return { ok: true };
@@ -150,6 +175,18 @@ export default function contribute(server: PluginServerContext) {
   server.handle(sessionInfoRpc, async ({ agentId, summarize }, context) => {
     remember(context.paseo);
     return sessions.read(context.paseo, agentId, index.get(agentId)?.entry ?? null, summarize);
+  });
+
+  server.handle(linearStatesRpc, async ({ identifiers }) => {
+    const result = await readLinearStates(identifiers);
+    if (result.error) log("could not read Linear states:", result.error);
+    return result;
+  });
+
+  server.handle(linearMarkDoneRpc, async ({ identifier }) => {
+    const result = await markLinearIssueDone(identifier);
+    if (!result.ok) log("could not mark", identifier, "done:", result.error);
+    return result;
   });
 
 

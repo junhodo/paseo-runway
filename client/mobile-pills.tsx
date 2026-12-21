@@ -4,6 +4,7 @@ import * as ui from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { QUEUE_ACTION, queueMoveRpc, runwaySettings, type QueueItem } from "../shared/contracts";
+import { LaterPrompt } from "./later-prompt";
 import { scopeOf, useVisibleQueue } from "./queue-hooks";
 
 /** The screen that opens the session now on top of the queue, then gets out of the way. */
@@ -39,19 +40,20 @@ function wantsPills(layout: PluginHostProps["layout"]): boolean {
 }
 
 function makePill(action: typeof QUEUE_ACTION.later | typeof QUEUE_ACTION.remove, label: string, icon: string, title: string) {
-  return function QueuePill({ agentId, layout, openScreen }: PillItemProps) {
+  return function QueuePill({ agentId, layout, theme, openScreen }: PillItemProps) {
     const move = useRpc(queueMoveRpc);
+    const [picking, setPicking] = useState(false);
     if (!ComposerPill || !wantsPills(layout)) return null;
+    const send = async (until?: Date | null) => {
+      await move({ agentId, action, laterUntil: until ? until.toISOString() : undefined });
+      openScreen({ screenId: NEXT_SCREEN_ID, params: { [SKIP_PARAM]: agentId } });
+    };
+    const isLater = action === QUEUE_ACTION.later;
     return (
-      <ComposerPill
-        icon={icon}
-        label={label}
-        title={title}
-        onPress={async () => {
-          await move({ agentId, action });
-          openScreen({ screenId: NEXT_SCREEN_ID, params: { [SKIP_PARAM]: agentId } });
-        }}
-      />
+      <>
+        <ComposerPill icon={icon} label={label} title={title} onPress={() => (isLater ? setPicking(true) : send())} />
+        {isLater ? <LaterPrompt colors={theme.colors} open={picking} onClose={() => setPicking(false)} onPick={(until) => void send(until)} /> : null}
+      </>
     );
   };
 }

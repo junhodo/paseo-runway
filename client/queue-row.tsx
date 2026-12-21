@@ -9,6 +9,8 @@ import { labelColor, type ThemeColors } from "./common";
 import { ActionMenu, isHovered, type ActionItem, type Anchor } from "./filter-menu";
 import type { QueueActions } from "./queue-hooks";
 import type { ShortcutAction } from "../shared/shortcuts";
+import { laterTag } from "../shared/later-date";
+import { LaterPrompt } from "./later-prompt";
 
 /**
  * How a row opens its session. Screens can open any agent by id. Sidebar views need the agent's
@@ -39,6 +41,7 @@ export function QueueRow(props: QueueRowProps) {
   const workspace = useWorkspace(props.workspaceRef ?? "");
   const [waitingForAgent, setWaitingForAgent] = useState(false);
   const [menu, setMenu] = useState<Anchor | null>(null);
+  const [laterPrompt, setLaterPrompt] = useState(false);
   const menuButton = useRef<View>(null);
   const rowRef = useRef<View>(null);
   const openMenu = (target: View | null) =>
@@ -69,7 +72,7 @@ export function QueueRow(props: QueueRowProps) {
   const title = agent?.title || item.title || workspace?.title || workspace?.name || "Untitled session";
   const isRemoved = entry.state === QUEUE_STATE.removed;
   const dimmed = isRemoved || entry.running || entry.later;
-  const menuItems = moveOptions(item, actions, hints ?? {});
+  const menuItems = moveOptions(item, actions, hints ?? {}, () => setLaterPrompt(true));
 
   return (
     <View
@@ -109,7 +112,7 @@ export function QueueRow(props: QueueRowProps) {
             ) : null}
             {entry.later && !isRemoved ? (
               <View style={[styles.tag, { borderColor: labelColor(LATER_COLOR, colors) }]}>
-                <Text style={[styles.tagText, { color: labelColor(LATER_COLOR, colors) }]}>Later</Text>
+                <Text style={[styles.tagText, { color: labelColor(LATER_COLOR, colors) }]}>{laterTag(entry.laterUntil)}</Text>
               </View>
             ) : null}
           </View>
@@ -128,6 +131,7 @@ export function QueueRow(props: QueueRowProps) {
         <Icon name="EllipsisVertical" size={14} color={colors.foregroundMuted} />
       </Pressable>
       <ActionMenu anchor={menu} colors={colors} items={menuItems} onClose={() => setMenu(null)} />
+      <LaterPrompt colors={colors} open={laterPrompt} onClose={() => setLaterPrompt(false)} onPick={(until) => actions.later(item.agentId, until)} />
     </View>
   );
 }
@@ -138,11 +142,11 @@ export function QueueRow(props: QueueRowProps) {
  *   Later → Back to queue, Sleep;
  *   Sleep → Back to queue, Later.
  */
-function moveOptions(item: QueueItem, actions: QueueActions, hints: Partial<Record<ShortcutAction, string>>): ActionItem[] {
+function moveOptions(item: QueueItem, actions: QueueActions, hints: Partial<Record<ShortcutAction, string>>, askLater: () => void): ActionItem[] {
   const { entry, agentId } = item;
   const hint = (key: ShortcutAction) => hints[key];
   const back: ActionItem = { id: "restore", label: "Back to queue", icon: "Undo2", onSelect: () => actions.restore(agentId) };
-  const later: ActionItem = { id: "later", label: "Later", icon: "Clock", hint: hint("later"), onSelect: () => actions.later(agentId) };
+  const later: ActionItem = { id: "later", label: "Later", icon: "Clock", hint: hint("later"), onSelect: askLater };
   const sleep: ActionItem = { id: "sleep", label: "Sleep", icon: "Moon", hint: hint("sleep"), onSelect: () => actions.remove(agentId) };
   if (entry.state === QUEUE_STATE.removed) return [back, later];
   if (entry.later) return [back, sleep];
@@ -152,6 +156,8 @@ function moveOptions(item: QueueItem, actions: QueueActions, hints: Partial<Reco
 
 /** The Later tag uses Paseo's purple label color. */
 const LATER_COLOR = "purple";
+
+
 
 /** "[project] workspace", nothing else. */
 function whereLine(workspace: PluginWorkspaceSnapshot | null): string {

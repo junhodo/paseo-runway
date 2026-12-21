@@ -13,6 +13,7 @@ import {
   compareEntries,
   finishedEntry,
   isVisibleIn,
+  isLaterDue,
   laterEntry,
   readQueueEntry,
   implicitEntry,
@@ -190,7 +191,17 @@ test("Later pins a session below running ones, stays Later when sent back, and c
 
 test("Later survives a metadata round trip; old entries read as not Later", () => {
   const later = laterEntry(finishedEntry("completed", 1, T0), 2, T0);
+  assert.equal(later.laterUntil, null);
   assert.equal(readQueueEntry({ [QUEUE_METADATA_KEY]: later })?.later, true);
   const { later: _drop, ...old } = finishedEntry("completed", 1, T0);
   assert.equal(readQueueEntry({ [QUEUE_METADATA_KEY]: old })?.later, false);
+});
+
+test("a Later session with days comes back only once its date has passed", () => {
+  const entry = laterEntry(finishedEntry("completed", 1, T0), 2, T0, new Date(T0.getTime() + 3 * 24 * 60 * 60 * 1000));
+  assert.equal(entry.later, true);
+  assert.equal(entry.laterUntil, new Date(T0.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString());
+  assert.equal(isLaterDue(entry, at(3 * 24 * 60 - 1)), false);
+  assert.equal(isLaterDue(entry, at(3 * 24 * 60)), true);
+  assert.equal(isLaterDue(laterEntry(finishedEntry("completed", 1, T0), 2, T0), at(10 * 24 * 60)), false);
 });

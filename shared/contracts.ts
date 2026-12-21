@@ -100,6 +100,7 @@ const queueEntrySchema = z.object({
   running: z.boolean(),
   waiting: z.boolean().default(false),
   later: z.boolean().default(false),
+  laterUntil: z.string().nullable().default(null),
 });
 
 const queueItemSchema = z.object({
@@ -128,8 +129,42 @@ export const QUEUE_ACTION = { sendBack: "sendBack", remove: "remove", restore: "
 
 export const queueMoveRpc = defineRpc({
   name: "queue.move",
-  input: z.object({ agentId: z.string(), action: z.enum([QUEUE_ACTION.sendBack, QUEUE_ACTION.remove, QUEUE_ACTION.restore, QUEUE_ACTION.later]) }),
+  input: z.object({
+    agentId: z.string(),
+    action: z.enum([QUEUE_ACTION.sendBack, QUEUE_ACTION.remove, QUEUE_ACTION.restore, QUEUE_ACTION.later]),
+    /** With `later`: when it comes back to the top of the queue (ISO time). Without it, Later has no date. */
+    laterUntil: z.string().datetime({ offset: true }).optional(),
+  }),
   output: z.object({ ok: z.boolean() }),
+});
+
+/**
+ * Moves a Linear issue to its team's first "completed" state (usually Done). The server reads a
+ * Linear API key from LINEAR_API_KEY or ~/linear.env; without one it answers with an error.
+ */
+export const linearMarkDoneRpc = defineRpc({
+  name: "linear.mark-done",
+  input: z.object({ identifier: z.string().regex(/^[A-Z][A-Z0-9]{0,9}-\d{1,6}$/) }),
+  output: z.object({ ok: z.boolean(), state: z.string().nullable(), error: z.string().nullable() }),
+});
+
+const linearStateSchema = z.object({
+  name: z.string(),
+  /** Linear's workflow type: triage, backlog, unstarted, started, completed, or canceled. */
+  type: z.string(),
+  /** The team's color for this state, as "#rrggbb". */
+  color: z.string(),
+});
+export type LinearState = z.infer<typeof linearStateSchema>;
+
+/**
+ * Current workflow state of Linear issues, read with the same key as linear.mark-done. An issue
+ * that cannot be read maps to null; `error` explains a failure that hit every issue.
+ */
+export const linearStatesRpc = defineRpc({
+  name: "linear.states",
+  input: z.object({ identifiers: z.array(z.string().regex(/^[A-Z][A-Z0-9]{0,9}-\d{1,6}$/)).max(20) }),
+  output: z.object({ states: z.record(z.string(), linearStateSchema.nullable()), error: z.string().nullable() }),
 });
 
 const sessionLinkSchema = z.object({ label: z.string(), url: z.string(), source: z.string() });
